@@ -54,6 +54,11 @@ namespace iRailTracker.ViewModel
         private ICommand? _toggleFavouriteCommand;
         private ICommand? _selectModeCommand;
         private ICommand? _selectDirectionCommand;
+        private ICommand? _openUpdateCommand;
+        private ICommand? _dismissUpdateCommand;
+        private UpdateInfo? _availableUpdate;
+        private bool _isUpdateAvailable;
+        private string _updateText = string.Empty;
         private readonly SemaphoreSlim _searchLock = new(1, 1);
         private bool _isRefreshing;
         private IDispatcherTimer? _countdownTimer;
@@ -350,6 +355,22 @@ namespace iRailTracker.ViewModel
 
         /// <summary>True while the first departures are loading, so the page can show placeholder cards.</summary>
         public bool ShowSkeleton => IsBusy && !EnableListView && !NoJourneyFound && HasSelectedStation;
+
+        /// <summary>True when a newer GitHub release than the installed version exists (and wasn't dismissed).</summary>
+        public bool IsUpdateAvailable
+        {
+            get => _isUpdateAvailable;
+            private set => SetProperty(ref _isUpdateAvailable, value);
+        }
+
+        public string UpdateText
+        {
+            get => _updateText;
+            private set => SetProperty(ref _updateText, value);
+        }
+
+        public ICommand OpenUpdateCommand => _openUpdateCommand ??= new Command(async () => await OpenUpdateAsync());
+        public ICommand DismissUpdateCommand => _dismissUpdateCommand ??= new Command(DismissUpdate);
 
         public ICommand SearchCommand => _searchCommand ??= new Command(async () => await ExecuteLocationSearch());
         public ICommand SearchServiceCommand => _searchServiceCommand ??= new Command(async () => await ExecuteTrainServiceSearch());
@@ -683,6 +704,57 @@ namespace iRailTracker.ViewModel
         {
             OnPropertyChanged(nameof(ShowWelcome));
             OnPropertyChanged(nameof(ShowSkeleton));
+        }
+
+        /// <summary>
+        /// Looks for a newer release. Runs on every app start; failures (offline, rate limit, no releases yet) are silent.
+        /// </summary>
+        public async Task CheckForUpdateAsync(UpdateService? updateService = null)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine($"[Update] checking for a newer release (installed {AppInfo.Current.VersionString})");
+                var update = await (updateService ?? new UpdateService()).CheckAsync(AppInfo.Current.Version);
+                System.Diagnostics.Debug.WriteLine($"[Update] result: {(update is null ? "up to date / none" : update.Tag)}");
+
+                if (update is null || Preferences.Get(AppPreferences.DismissedUpdateVersion, string.Empty) == update.Tag)
+                {
+                    IsUpdateAvailable = false;
+                    return;
+                }
+
+                _availableUpdate = update;
+                UpdateText = $"Version {update.Version.ToString(3)} is available";
+                IsUpdateAvailable = true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Update check failed: {ex.Message}");
+            }
+        }
+
+        private async Task OpenUpdateAsync()
+        {
+            if (_availableUpdate is null)
+                return;
+
+            try
+            {
+                await Launcher.Default.OpenAsync(new Uri(_availableUpdate.Url));
+            }
+            catch (Exception ex)
+            {
+                ShowError($"Couldn't open the download page: {ex.Message}");
+            }
+        }
+
+        private void DismissUpdate()
+        {
+            // Hide it for this release only; a later release will show the banner again.
+            if (_availableUpdate is not null)
+                Preferences.Set(AppPreferences.DismissedUpdateVersion, _availableUpdate.Tag);
+
+            IsUpdateAvailable = false;
         }
 
         private static async Task<bool> EnsureNotificationPermissionAsync()

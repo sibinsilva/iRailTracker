@@ -114,6 +114,9 @@ public partial class AppHome : ContentPage
         {
             _favouriteLoaded = true;
             _ = LoadInitialStateAsync();
+
+            // Every app start: look for a newer release in the background (never blocks the UI).
+            _ = _viewModel.CheckForUpdateAsync();
         }
 
         if (!_changelogChecked)

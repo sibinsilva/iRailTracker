@@ -54,6 +54,17 @@
                 </VerticalStackLayout>
             </Border>
 
+            <VerticalStackLayout Spacing="8">
+                <Button x:Name="CheckUpdateButton"
+                        Text="Check for updates"
+                        Style="{StaticResource TonalButton}"
+                        Clicked="OnCheckForUpdatesClicked" />
+                <Label x:Name="UpdateStatusLabel"
+                       IsVisible="False"
+                       Style="{StaticResource SecondaryLabel}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+
             <Label Text="Powered by the Irish Rail Realtime API"
                    Style="{StaticResource CaptionLabel}"
                    HorizontalTextAlignment="Center" />

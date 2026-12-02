@@ -16,5 +16,6 @@ namespace iRailTracker
         public const string TrackedJourneys = "tracked_journeys";
         public const string ThemeMode = "theme_mode";
         public const string ArrivalAlertsEnabled = "arrival_alerts_enabled";
+        public const string DismissedUpdateVersion = "dismissed_update_version";
     }
 }

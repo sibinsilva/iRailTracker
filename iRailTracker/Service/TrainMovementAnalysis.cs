@@ -31,6 +31,10 @@ namespace iRailTracker.Service
                 if (string.IsNullOrWhiteSpace(movement.LocationFullName))
                     continue;
 
+                // "T" rows are track timing points (e.g. HK157, "Inchicore Advance Starter"), not passenger stops
+                if (movement.LocationType == "T")
+                    continue;
+
                 firstNamed ??= movement;
 
                 if (effective is { } at && at <= now)
@@ -52,7 +56,8 @@ namespace iRailTracker.Service
         public static TrainMovement? DetermineNextStop(IEnumerable<TrainMovement> movements, DateTime now, DateTime? serviceDate = null) =>
             ResolveTimes(movements, serviceDate ?? now.Date)
                 .Where(x => !string.IsNullOrWhiteSpace(x.Movement.LocationFullName) &&
-                            !string.IsNullOrWhiteSpace(x.Movement.LocationCode))
+                            !string.IsNullOrWhiteSpace(x.Movement.LocationCode) &&
+                            x.Movement.LocationType != "T")
                 .FirstOrDefault(x => x.EffectiveTime is { } at && at > now)
                 .Movement;
 

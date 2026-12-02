@@ -8,6 +8,15 @@ namespace iRailTracker.Service
     {
         public const int MinimumSeconds = 15;
 
+        /// <summary>
+        /// After this many polls in a row where Irish Rail answers but has no movements for the train
+        /// (it has finished, or it never ran on that date), tracking stops instead of polling forever.
+        /// Failed requests don't count - being offline for a while must not end tracking.
+        /// </summary>
+        public const int GiveUpAfterEmptyPolls = 5;
+
+        public static bool ShouldGiveUp(int consecutiveEmptyPolls) => consecutiveEmptyPolls >= GiveUpAfterEmptyPolls;
+
         public static TimeSpan NextDelay(TimeSpan? untilNextStop, int userIntervalSeconds)
         {
             var user = TimeSpan.FromSeconds(Math.Max(userIntervalSeconds, MinimumSeconds));

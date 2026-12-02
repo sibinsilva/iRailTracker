@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging;
 using iRailTracker.Model;
 using iRailTracker.Resources.Strings;
 using iRailTracker.Service;
@@ -574,9 +574,7 @@ namespace iRailTracker.ViewModel
                             TrainDate = IrishTime.ParseTrainDate(journey.Traindate),
                             Origin = journey.Origin,
                             Destination = journey.Destination,
-                            CurrentStatus = !string.IsNullOrEmpty(journey.Lastlocation)
-                                ? journey.Lastlocation
-                                : journey.Status,
+                            CurrentStatus = DescribeStatus(journey),
                             LastLocation = journey.Lastlocation,
                             DueIn = $"{journey.Duein} min{(journey.Duein > 1 ? "s" : "")}",
                             DueText = journey.Duein <= 0 ? "Due" : $"{journey.Duein} min",
@@ -681,6 +679,16 @@ namespace iRailTracker.ViewModel
             {
                 IsBusy = false;
             }
+        }
+
+        /// <summary>Irish Rail reports "No Information" for a train that has not started its journey yet.</summary>
+        private static string DescribeStatus(StationData journey)
+        {
+            var text = !string.IsNullOrEmpty(journey.Lastlocation) ? journey.Lastlocation : journey.Status;
+
+            return string.IsNullOrWhiteSpace(text) || text.Equals("No Information", StringComparison.OrdinalIgnoreCase)
+                ? "Not yet departed"
+                : text;
         }
 
         private async Task RefreshJourneys()

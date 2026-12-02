@@ -31,6 +31,9 @@ namespace iRailTracker.Service
             public required int NotificationId { get; init; }
             public CancellationTokenSource Cts { get; } = new();
             public string TrainCode => Info.TrainCode;
+
+            /// <summary>Consecutive polls where Irish Rail answered but had no movements for this train.</summary>
+            public int EmptyPolls { get; set; }
         }
 
         private readonly ConcurrentDictionary<string, TrackedJourney> _tracked = new();
@@ -146,10 +149,23 @@ namespace iRailTracker.Service
 
             var info = tracked.Info;
             var stationService = new StationService();
-            var movements = await stationService.GetTrainMovementsAsync(settings, info.TrainCode, info.TrainDate, _ => { });
+            var result = await stationService.GetTrainMovementsOrNullAsync(settings, info.TrainCode, info.TrainDate, _ => { });
 
-            if (movements.Count == 0 || tracked.Cts.IsCancellationRequested)
+            // null: the request failed (offline, timeout). Keep tracking and try again next poll.
+            if (result is null || tracked.Cts.IsCancellationRequested)
                 return null;
+
+            // Empty: the server answered but has nothing for this train - it has finished, or never ran on that date.
+            if (result.Count == 0)
+            {
+                if (TrackingPollPolicy.ShouldGiveUp(++tracked.EmptyPolls))
+                    await StopTracking(info.TrainCode);
+
+                return null;
+            }
+
+            tracked.EmptyPolls = 0;
+            var movements = result;
 
             var now = IrishTime.Now;
 

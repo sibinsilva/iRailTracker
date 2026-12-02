@@ -22,4 +22,14 @@ public class TrackingPollPolicyTests
     {
         Assert.Equal(TimeSpan.FromSeconds(30), TrackingPollPolicy.NextDelay(null, 30));
     }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(9, true)]
+    public void ShouldGiveUp_AfterFiveEmptyPollsInARow(int emptyPolls, bool expected)
+    {
+        Assert.Equal(expected, TrackingPollPolicy.ShouldGiveUp(emptyPolls));
+    }
 }

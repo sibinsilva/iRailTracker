@@ -75,4 +75,16 @@ public class StationCoordinatesTests
 
         Assert.Equal(-6.45233, stations.Single(s => s.StationCode == "ADAMS").StationLongitude);
     }
+
+    [Theory]
+    [InlineData(53.3498, -6.2603, true)]   // Dublin
+    [InlineData(54.5973, -5.9301, true)]   // Belfast
+    [InlineData(0, 0, false)]              // Northern Ireland stops listed without coordinates
+    [InlineData(0, -6.2, false)]
+    [InlineData(53.3, 0, false)]
+    [InlineData(48.85, 2.35, false)]       // Paris: not on the island of Ireland
+    public void IsPlottable_OnlyAcceptsPositionsOnTheIslandOfIreland(double lat, double lon, bool expected)
+    {
+        Assert.Equal(expected, StationCoordinates.IsPlottable(S("X", "XXX", lat, lon)));
+    }
 }

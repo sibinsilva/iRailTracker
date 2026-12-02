@@ -448,20 +448,22 @@ public partial class TrainLiveStatusPage : ContentPage
     /// ADAMS, ADAMF and ADMTN), and the first of those isn't necessarily the stop the train calls at.</remarks>
     private Station? FindStation(string name, string? fullName = null)
     {
-        var byCode = _stations.FirstOrDefault(s => s.StationCode.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+        var stations = _stations.Where(StationCoordinates.IsPlottable).ToList();
+
+        var byCode = stations.FirstOrDefault(s => s.StationCode.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (byCode is not null)
             return byCode;
 
         if (!string.IsNullOrWhiteSpace(fullName))
         {
-            var byName = _stations.FirstOrDefault(s => s.StationDesc.Trim().Equals(fullName.Trim(), StringComparison.OrdinalIgnoreCase));
+            var byName = stations.FirstOrDefault(s => s.StationDesc.Trim().Equals(fullName.Trim(), StringComparison.OrdinalIgnoreCase));
             if (byName is not null)
                 return byName;
         }
 
         var normalized = name.Trim();
 
-        return _stations.FirstOrDefault(s =>
+        return stations.FirstOrDefault(s =>
             s.StationCode.Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrWhiteSpace(s.StationAlias) && s.StationAlias.Equals(normalized, StringComparison.OrdinalIgnoreCase)) ||
             normalized.Contains(s.StationCode, StringComparison.OrdinalIgnoreCase));

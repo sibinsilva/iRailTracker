@@ -124,7 +124,12 @@
                                HeightRequest="28"
                                HorizontalOptions="Center" />
 
-            <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding EnableListView}">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="2" IsVisible="{Binding EnableListView}">
+                <Label Grid.Row="1"
+                       Grid.ColumnSpan="2"
+                       Text="Showing trains due in the next 90 minutes"
+                       FontSize="11"
+                       TextColor="{AppThemeBinding Light={StaticResource MutedTextLight}, Dark={StaticResource MutedTextDark}}" />
                 <Label Text="{Binding RefreshTime}"
                        FontSize="12"
                        VerticalOptions="Center"

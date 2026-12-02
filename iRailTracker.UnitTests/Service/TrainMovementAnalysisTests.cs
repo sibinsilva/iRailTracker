@@ -151,4 +151,36 @@ public class TrainMovementAnalysisTests
     }
 
     #endregion
+
+    #region Timing points
+
+    private static List<TrainMovement> RouteWithNamedTimingPoints() =>
+    [
+        CreateMovement(1, "Dublin Heuston", "O", "HSTON", expectedDeparture: "13:00:00"),
+        CreateMovement(2, "HK101", "T", "HK101", expectedArrival: "13:05:00"),
+        CreateMovement(3, "Hazelhatch", "S", "HZLCH", expectedArrival: "13:15:00"),
+        CreateMovement(4, "HK157", "T", "HK157", expectedArrival: "13:20:00"),
+        CreateMovement(5, "Sallins", "S", "SALNS", expectedArrival: "13:30:00"),
+        CreateMovement(6, "Newbridge", "D", "NBRGE", expectedArrival: "13:45:00"),
+    ];
+
+    [Fact]
+    public void DetermineCurrentStop_IgnoresNamedTimingPoints()
+    {
+        // 13:22 - past HK157 (a track timing point), but the last real station is Hazelhatch
+        var now = new DateTime(2026, 12, 2, 13, 22, 0);
+
+        Assert.Equal("Hazelhatch", TrainMovementAnalysis.DetermineCurrentLocation(RouteWithNamedTimingPoints(), now));
+    }
+
+    [Fact]
+    public void DetermineNextStop_IgnoresNamedTimingPoints()
+    {
+        var now = new DateTime(2026, 12, 2, 13, 17, 0);
+
+        // HK157 is next on the track but has no departure board, so the next real stop is Sallins
+        Assert.Equal("Sallins", TrainMovementAnalysis.DetermineNextStop(RouteWithNamedTimingPoints(), now)?.LocationFullName);
+    }
+
+    #endregion
 }

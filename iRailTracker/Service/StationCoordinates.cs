@@ -12,6 +12,14 @@ namespace iRailTracker.Service
     public static class StationCoordinates
     {
         /// <summary>
+        /// Irish Rail lists some stations - the Northern Ireland ones on the Belfast line, for example -
+        /// with 0,0 coordinates. Plotting those pulls the map out into the Atlantic, so only stations
+        /// with a plausible position on the island of Ireland should be drawn or used to fit the map.
+        /// </summary>
+        public static bool IsPlottable(Station station) =>
+            station.StationLatitude is > 51 and < 56 && station.StationLongitude is > -11 and < -5;
+
+        /// <summary>
         /// For each station name listed more than once, gives entries whose coordinates disagree
         /// with the majority the coordinates most entries agree on. Ties are left alone, since
         /// there's no way to tell which entry is right. Returns the same list, changed in place.

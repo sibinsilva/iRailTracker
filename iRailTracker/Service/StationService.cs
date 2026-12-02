@@ -1,4 +1,4 @@
-﻿using iRailTracker.Model;
+using iRailTracker.Model;
 using System.Diagnostics.CodeAnalysis;
 using System.Xml.Serialization;
 
@@ -46,12 +46,20 @@ namespace iRailTracker.Service
         /// Traindate), not today's date: trains running past midnight keep their original date.</param>
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(TrainMovementsResponse))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(TrainMovement))]
-        public async Task<List<TrainMovement>> GetTrainMovementsAsync(Settings settings, string trainCode, DateTime trainDate, Action<string>? errorCallback)
+        public async Task<List<TrainMovement>> GetTrainMovementsAsync(Settings settings, string trainCode, DateTime trainDate, Action<string>? errorCallback) =>
+            await GetTrainMovementsOrNullAsync(settings, trainCode, trainDate, errorCallback) ?? [];
+
+        /// <summary>
+        /// Like <see cref="GetTrainMovementsAsync"/> but returns <c>null</c> when the request itself failed
+        /// (offline, timeout, bad response) and an empty list when the server answered with no movements -
+        /// i.e. the train has finished or doesn't exist for that date. Tracking needs the difference.
+        /// </summary>
+        public async Task<List<TrainMovement>?> GetTrainMovementsOrNullAsync(Settings settings, string trainCode, DateTime trainDate, Action<string>? errorCallback)
         {
             var url = $"{settings.GetTrainMovementsUrl}?TrainId={Uri.EscapeDataString(trainCode.Trim())}" +
                       $"&TrainDate={Uri.EscapeDataString(IrishTime.FormatTrainDate(trainDate))}";
             var result = await FetchXmlAsync<TrainMovementsResponse>(url, errorCallback);
-            return result?.Movements ?? [];
+            return result?.Movements;
         }
 
         /// <summary>Deserializes an Irish Rail API XML response. Returns null if it isn't valid.</summary>

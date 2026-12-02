@@ -118,4 +118,37 @@ public class StationServiceTests
         Assert.Empty(movements);
         Assert.Single(errors);
     }
+
+    [Fact]
+    public async Task GetTrainMovementsOrNullAsync_NetworkFailure_ReturnsNull()
+    {
+        var service = new StationService(new HttpClient(new FakeHandler(HttpStatusCode.OK, "", new HttpRequestException("no route to host"))));
+
+        var movements = await service.GetTrainMovementsOrNullAsync(TestSettings, "E808", new DateTime(2026, 11, 3), null);
+
+        Assert.Null(movements);
+    }
+
+    [Fact]
+    public async Task GetTrainMovementsOrNullAsync_ServerError_ReturnsNull()
+    {
+        var service = new StationService(new HttpClient(new FakeHandler(HttpStatusCode.ServiceUnavailable, "")));
+
+        Assert.Null(await service.GetTrainMovementsOrNullAsync(TestSettings, "E808", new DateTime(2026, 11, 3), null));
+    }
+
+    [Fact]
+    public async Task GetTrainMovementsOrNullAsync_ValidAnswerWithNoMovements_ReturnsEmptyList()
+    {
+        const string noMovements = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ArrayOfObjTrainMovements xmlns="http://api.irishrail.ie/realtime/" />
+            """;
+        var service = new StationService(new HttpClient(new FakeHandler(HttpStatusCode.OK, noMovements.Trim())));
+
+        var movements = await service.GetTrainMovementsOrNullAsync(TestSettings, "E808", new DateTime(2026, 11, 3), null);
+
+        Assert.NotNull(movements);
+        Assert.Empty(movements!);
+    }
 }

@@ -5,34 +5,107 @@
              x:Class="iRailTracker.View.TrainLiveStatusPage"
              Title="Live Status">
 
-    <Grid RowDefinitions="Auto,*" Padding="12">
+    <Grid RowDefinitions="Auto,*">
 
-        <VerticalStackLayout Grid.Row="0" Spacing="4">
-            <Label Text="{Binding Origin}" FontAttributes="Bold" FontSize="16" />
-            <Label Text="{Binding Destination}" FontAttributes="Bold" FontSize="16" />
-            <Label Text="{Binding CurrentStatus}" FontSize="13" TextColor="{AppThemeBinding Light={StaticResource SubtleTextLight}, Dark={StaticResource SubtleTextDark}}" />
-        </VerticalStackLayout>
-
-        <Grid Grid.Row="1">
-            <mapsui:MapControl x:Name="TrainMapControl" />
-
-            <Border x:Name="PinInfoOverlay"
-                    IsVisible="False"
-                    VerticalOptions="Start"
-                    HorizontalOptions="Center"
-                    Margin="0,12,0,0"
-                    Padding="14,10"
-                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#2D2D2D}"
-                    StrokeShape="RoundRectangle 8"
-                    Stroke="{AppThemeBinding Light=#E0E0E0, Dark=#444444}"
-                    Shadow="{OnPlatform Default={Shadow Brush=Black, Offset='2,2', Radius=4, Opacity=0.2}}">
-                <VerticalStackLayout Spacing="2">
-                    <Label x:Name="PinStationLabel" FontAttributes="Bold" FontSize="14" />
-                    <Label x:Name="PinArrivalLabel" FontSize="12"
-                           TextColor="{AppThemeBinding Light={StaticResource SubtleTextLight}, Dark={StaticResource SubtleTextDark}}" />
+        <!-- JOURNEY SUMMARY -->
+        <Border Grid.Row="0"
+                Style="{StaticResource Card}"
+                Margin="16,4,16,12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="{Binding TrainCode}" Style="{StaticResource SectionLabel}" />
+                    <Label Text="{Binding Destination}"
+                           Style="{StaticResource TitleLabel}"
+                           LineBreakMode="TailTruncation" />
+                    <Label Text="{Binding Origin, StringFormat='from {0}'}" Style="{StaticResource SecondaryLabel}" />
+                    <Label Text="{Binding CurrentStatus}"
+                           Style="{StaticResource SecondaryLabel}"
+                           LineBreakMode="WordWrap" />
+                    <Label x:Name="ProgressLabel"
+                           IsVisible="False"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="13"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    <ProgressBar x:Name="JourneyProgress"
+                                 IsVisible="False"
+                                 Progress="0"
+                                 HeightRequest="6" />
                 </VerticalStackLayout>
-            </Border>
-        </Grid>
+
+                <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Start">
+                    <Label Text="{Binding DueValue}"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="30"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                    <Label Text="{Binding DueUnit}"
+                           Style="{StaticResource CaptionLabel}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- MAP -->
+        <Border Grid.Row="1"
+                Margin="16,0,16,16"
+                Padding="0"
+                StrokeShape="RoundRectangle 20">
+            <Grid>
+                <mapsui:MapControl x:Name="TrainMapControl" />
+
+                <Border x:Name="PinInfoOverlay"
+                        IsVisible="False"
+                        VerticalOptions="Start"
+                        HorizontalOptions="Center"
+                        Margin="12"
+                        Padding="14,10"
+                        Style="{StaticResource Card}"
+                        StrokeShape="RoundRectangle 14">
+                    <VerticalStackLayout Spacing="2">
+                        <Label x:Name="PinStationLabel" FontFamily="OpenSansSemibold" FontSize="14" />
+                        <Label x:Name="PinArrivalLabel" Style="{StaticResource SecondaryLabel}" FontSize="12" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Offline notice -->
+                <Border x:Name="OfflineBanner"
+                        IsVisible="False"
+                        VerticalOptions="Start"
+                        HorizontalOptions="Fill"
+                        Margin="12,64,12,0"
+                        Padding="12,8"
+                        StrokeThickness="0"
+                        StrokeShape="RoundRectangle 12"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource DelayedSoftLight}, Dark={StaticResource DelayedSoftDark}}">
+                    <Label Text="You appear to be offline - map tiles and live updates need a connection."
+                           FontSize="13"
+                           TextColor="{StaticResource DelayedColor}" />
+                </Border>
+
+                <!-- Legend -->
+                <Border VerticalOptions="End"
+                        HorizontalOptions="Start"
+                        Margin="12"
+                        Padding="10,6"
+                        Style="{StaticResource Card}"
+                        StrokeShape="RoundRectangle 12">
+                    <HorizontalStackLayout Spacing="12">
+                        <HorizontalStackLayout Spacing="4">
+                            <Ellipse WidthRequest="10" HeightRequest="10" Fill="#228B22" VerticalOptions="Center" />
+                            <Label Text="Origin" Style="{StaticResource CaptionLabel}" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4">
+                            <Ellipse WidthRequest="10" HeightRequest="10" Fill="#DC143C" VerticalOptions="Center" />
+                            <Label Text="Destination" Style="{StaticResource CaptionLabel}" />
+                        </HorizontalStackLayout>
+                        <HorizontalStackLayout Spacing="4">
+                            <Ellipse WidthRequest="10" HeightRequest="10" Fill="#FFA500" VerticalOptions="Center" />
+                            <Label Text="Train" Style="{StaticResource CaptionLabel}" />
+                        </HorizontalStackLayout>
+                    </HorizontalStackLayout>
+                </Border>
+            </Grid>
+        </Border>
 
     </Grid>
 </ContentPage>

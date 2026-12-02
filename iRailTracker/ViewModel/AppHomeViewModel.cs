@@ -1,12 +1,10 @@
-﻿using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging;
 using iRailTracker.Model;
 using iRailTracker.Resources.Strings;
 using iRailTracker.Service;
 using iRailTracker.View;
-using Microsoft.Maui.Graphics;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
+using System.Globalization;
 using System.Windows.Input;
 
 namespace iRailTracker.ViewModel
@@ -17,13 +15,18 @@ namespace iRailTracker.ViewModel
         IRecipient<FavouriteStationsChangedMessage>,
         IRecipient<NavigateToTrackedJourneyMessage>
     {
+        public const string AllDirections = "All";
+
         #region Fields
 
         private readonly DataService<List<Station>> _stationListService;
         private readonly DataService<Settings> _settings;
+        private readonly StationService _stationService;
         private ObservableCollection<string> _stationOptions;
         private ObservableCollection<TrainJourney> _trainJourneys;
         private ObservableCollection<string> _favouriteStations;
+        private ObservableCollection<string> _directionOptions;
+        private List<TrainJourney> _allJourneys = new();
         private readonly List<Station> stationList;
         private readonly List<string> _stationNames = new List<string>();
         private bool _isFindNearbyStationChecked;
@@ -33,15 +36,24 @@ namespace iRailTracker.ViewModel
         private bool _isBusy;
         private bool _enableListView;
         private bool _noJourneys;
+        private bool _isDataStale;
         private string _selectedStation;
+        private string _selectedDirection = AllDirections;
         private string _noJourneyMsg;
         private string _refreshTime;
         private string _buttonText;
         private readonly Dictionary<string, (DateTime fetchedAt, List<StationData> data)> _journeyCache = new();
         private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(60);
+        private ICommand? _searchCommand;
         private ICommand? _refreshCommand;
         private ICommand? _searchServiceCommand;
         private ICommand? _openJourneyCommand;
+        private ICommand? _openSettingsCommand;
+        private ICommand? _selectFavouriteCommand;
+        private ICommand? _toggleTrackingCommand;
+        private ICommand? _toggleFavouriteCommand;
+        private ICommand? _selectModeCommand;
+        private ICommand? _selectDirectionCommand;
         private readonly SemaphoreSlim _searchLock = new(1, 1);
         private bool _isRefreshing;
         private IDispatcherTimer? _countdownTimer;
@@ -53,11 +65,17 @@ namespace iRailTracker.ViewModel
         #region Constructor
 
         public AppHomeViewModel(DataService<List<Station>> stationListService, DataService<Settings> settingsService)
+            : this(stationListService, settingsService, new StationService())
+        {
+        }
+
+        public AppHomeViewModel(DataService<List<Station>> stationListService, DataService<Settings> settingsService, StationService stationService)
         {
             _stationListService = stationListService;
             _settings = settingsService;
+            _stationService = stationService;
 
-            stationList = _stationListService.Data;
+            stationList = _stationListService.Data ?? new List<Station>();
 
             var stationNames = stationList.Select(station => station.StationDesc)
                                           .Distinct()
@@ -68,6 +86,7 @@ namespace iRailTracker.ViewModel
             _stationOptions = new ObservableCollection<string>(stationNames);
             _trainJourneys = new ObservableCollection<TrainJourney>();
             _favouriteStations = new ObservableCollection<string>();
+            _directionOptions = new ObservableCollection<string>();
             _selectedStation = string.Empty;
             _noJourneyMsg = string.Empty;
             _refreshTime = string.Empty;
@@ -81,7 +100,7 @@ namespace iRailTracker.ViewModel
         public bool IsBusy
         {
             get => _isBusy;
-            set { _isBusy = value; OnPropertyChanged(); }
+            set { _isBusy = value; OnPropertyChanged(); NotifyViewState(); }
         }
 
         public string NoJourneyMsg
@@ -105,13 +124,28 @@ namespace iRailTracker.ViewModel
         public bool NoJourneyFound
         {
             get => _noJourneys;
-            set { _noJourneys = value; OnPropertyChanged(); }
+            set { _noJourneys = value; OnPropertyChanged(); NotifyViewState(); }
         }
 
         public bool EnableListView
         {
             get => _enableListView;
-            set { _enableListView = value; OnPropertyChanged(); }
+            set
+            {
+                _enableListView = value;
+                OnPropertyChanged();
+                NotifyViewState();
+            }
+        }
+
+        /// <summary>True while there is nothing to show yet, so the home page can offer a friendly empty state.</summary>
+        public bool ShowWelcome => !EnableListView && !NoJourneyFound && !IsBusy;
+
+        /// <summary>True when the last refresh failed and the list is showing older data.</summary>
+        public bool IsDataStale
+        {
+            get => _isDataStale;
+            private set => SetProperty(ref _isDataStale, value);
         }
 
         public bool IsFindNearbyStationChecked
@@ -216,6 +250,7 @@ namespace iRailTracker.ViewModel
                 {
                     _favouriteStations = value;
                     OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsSelectedStationFavourite));
                 }
             }
         }
@@ -233,6 +268,30 @@ namespace iRailTracker.ViewModel
             }
         }
 
+        /// <summary>"All" plus every direction present on the current departure board (e.g. Northbound).</summary>
+        public ObservableCollection<string> DirectionOptions
+        {
+            get => _directionOptions;
+            private set
+            {
+                _directionOptions = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasDirectionFilter));
+            }
+        }
+
+        public bool HasDirectionFilter => DirectionOptions.Count > 2;
+
+        public string SelectedDirection
+        {
+            get => _selectedDirection;
+            set
+            {
+                if (SetProperty(ref _selectedDirection, value))
+                    ApplyDirectionFilter();
+            }
+        }
+
         public string SelectedStation
         {
             get => _selectedStation;
@@ -242,8 +301,19 @@ namespace iRailTracker.ViewModel
                 EnableListView = false;
                 _selectedStation = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(HasSelectedStation));
+                OnPropertyChanged(nameof(SelectedStationDisplay));
+                OnPropertyChanged(nameof(IsSelectedStationFavourite));
             }
         }
+
+        public bool HasSelectedStation => !string.IsNullOrEmpty(_selectedStation);
+
+        public string SelectedStationDisplay =>
+            HasSelectedStation ? _selectedStation : AppStrings.SelectStationTitle;
+
+        public bool IsSelectedStationFavourite =>
+            !string.IsNullOrEmpty(_selectedStation) && _favouriteStations.Contains(_selectedStation);
 
         public bool IsRefreshing
         {
@@ -277,23 +347,68 @@ namespace iRailTracker.ViewModel
 
         #region Commands
 
-        public ICommand SearchCommand => new Command(async () => await ExecuteLocationSearch());
+        /// <summary>True while the first departures are loading, so the page can show placeholder cards.</summary>
+        public bool ShowSkeleton => IsBusy && !EnableListView && !NoJourneyFound && HasSelectedStation;
+
+        public ICommand SearchCommand => _searchCommand ??= new Command(async () => await ExecuteLocationSearch());
         public ICommand SearchServiceCommand => _searchServiceCommand ??= new Command(async () => await ExecuteTrainServiceSearch());
         public ICommand RefreshCommand => _refreshCommand ??= new Command(async () => await RefreshJourneys());
-        public ICommand OpenSettingsCommand => new Command(async () => await GoToSettings());
+        public ICommand OpenSettingsCommand => _openSettingsCommand ??= new Command(async () => await GoToSettings());
         public ICommand OpenJourneyCommand => _openJourneyCommand ??= new Command<TrainJourney>(async (journey) => await OpenJourney(journey));
-        public ICommand SelectFavouriteCommand => new Command<string>(async (station) => await LoadStationAsync(station));
-        public ICommand ToggleTrackingCommand => new Command<TrainJourney>(async (journey) => await ToggleTracking(journey));
+        public ICommand SelectFavouriteCommand => _selectFavouriteCommand ??= new Command<string>(async (station) => await LoadStationAsync(station));
+        public ICommand ToggleTrackingCommand => _toggleTrackingCommand ??= new Command<TrainJourney>(async (journey) => await ToggleTracking(journey));
+        public ICommand ToggleFavouriteCommand => _toggleFavouriteCommand ??= new Command(ToggleSelectedStationFavourite);
+        public ICommand SelectModeCommand => _selectModeCommand ??= new Command<string>(SelectMode);
+        public ICommand SelectDirectionCommand => _selectDirectionCommand ??= new Command<string>(direction =>
+        {
+            if (!string.IsNullOrEmpty(direction))
+                SelectedDirection = direction;
+        });
 
         #endregion
 
         #region Private Methods
 
-        private async Task ExecuteTrainServiceSearch(bool waitForLock = false, bool bypassCache = false)
+        private void SelectMode(string? mode)
+        {
+            if (mode == "nearby")
+            {
+                IsLocateStationChecked = false;
+                IsFindNearbyStationChecked = true;
+
+                // Go straight to the closest station; the button stays as a retry if location isn't available.
+                _ = ExecuteLocationSearch();
+            }
+            else
+            {
+                IsFindNearbyStationChecked = false;
+                IsLocateStationChecked = true;
+            }
+        }
+
+        /// <summary>Resolves the picker's display text to a station code, preferring exact matches over partial ones.</summary>
+        private string ResolveStationCode(string displayName)
+        {
+            var wanted = displayName.Trim();
+
+            var names = wanted
+                .Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Trim())
+                .ToList();
+
+            var match = stationList.FirstOrDefault(s => s.StationDesc.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                ?? stationList.FirstOrDefault(s => names.Any(n => s.StationDesc.Equals(n, StringComparison.OrdinalIgnoreCase)))
+                ?? stationList.FirstOrDefault(s => names.Any(n => s.StationDesc.Contains(n, StringComparison.OrdinalIgnoreCase)));
+
+            return match?.StationCode ?? string.Empty;
+        }
+
+        private async Task ExecuteTrainServiceSearch(bool waitForLock = false, bool bypassCache = false, bool isBackground = false)
         {
             if (string.IsNullOrEmpty(_selectedStation))
             {
-                ShowError(AppMessages.SelectStationError);
+                if (!isBackground)
+                    ShowError(AppMessages.SelectStationError);
                 return;
             }
 
@@ -309,43 +424,31 @@ namespace iRailTracker.ViewModel
 
             try
             {
-                //if (IsBusy) return;
                 IsBusy = true;
 
-                var stationNames = _selectedStation
-                    .Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(s => s.Trim())
-                    .ToList();
+                var stationCode = ResolveStationCode(_selectedStation);
 
-                var matchingStation = stationList.FirstOrDefault(station =>
-                    stationNames.Any(name => station.StationDesc.Contains(name, StringComparison.OrdinalIgnoreCase)));
-
-                var stationCode = matchingStation != null ? matchingStation.StationCode : "";
-
-                if (bypassCache && !string.IsNullOrEmpty(stationCode))
+                if (string.IsNullOrEmpty(stationCode))
                 {
-                    _journeyCache.Remove(stationCode);
+                    if (!isBackground)
+                        ShowError($"Couldn't find a station called \"{_selectedStation}\".");
+                    return;
                 }
+
+                if (bypassCache)
+                    _journeyCache.Remove(stationCode);
 
                 List<StationData> journeyList;
 
                 if (!bypassCache && _journeyCache.TryGetValue(stationCode, out var cacheEntry) &&
                     DateTime.UtcNow - cacheEntry.fetchedAt < CacheDuration)
                 {
-                    // Use cached data
-                    journeyList = cacheEntry.data;
+                    journeyList = cacheEntry.data.ToList();
                 }
                 else
                 {
-                    // Fetch fresh data
-                    StationService trainService = new StationService();
-                    journeyList = await trainService.GetTrainServicesAsync(
-                        _settings.Data,
-                        stationCode,
-                        ShowError);
-
-                    // Update cache
-                    _journeyCache[stationCode] = (DateTime.UtcNow, journeyList);
+                    journeyList = await _stationService.GetTrainServicesAsync(_settings.Data, stationCode, null);
+                    _journeyCache[stationCode] = (DateTime.UtcNow, journeyList.ToList());
                 }
 
                 if (journeyList.Count > 0)
@@ -354,49 +457,121 @@ namespace iRailTracker.ViewModel
                     EnableListView = true;
 
                     journeyList.Sort((x, y) => x.Duein.CompareTo(y.Duein));
-
-                    TrainJourneys = new ObservableCollection<TrainJourney>(
-                        journeyList.Select(journey => new TrainJourney
-                        {
-                            TrainCode = journey.Traincode,
-                            Origin = journey.Origin,
-                            Destination = journey.Destination,
-                            CurrentStatus = !string.IsNullOrEmpty(journey.Lastlocation)
-                                ? journey.Lastlocation
-                                : journey.Status,
-                            LastLocation = journey.Lastlocation,
-                            DueIn = $"{journey.Duein} min{(journey.Duein > 1 ? "s" : "")}",
-                            ExpectedArrival = DateTime.ParseExact(journey.Exparrival, "HH:mm", null)
-                                .ToString("hh:mm tt").ToLower(),
-                            Late = Math.Abs(journey.Late).ToString(),
-                            LateDisplay = journey.Late == 0
-                            ? "On time"
-                            : journey.Late < 0
-                                        ? $"Early by {Math.Abs(journey.Late)} min{(Math.Abs(journey.Late) > 1 ? "s" : "")}"
-                                        : $"Delayed by {journey.Late} min{(journey.Late > 1 ? "s" : "")}",
-                            LateColor = journey.Late <= 0 ? Color.FromArgb("#16A34A") : Color.FromArgb("#DC2626"),
-                            IsTracking = JourneyTrackingService.Instance.IsTracking(journey.Traincode)
-                        }));
+                    _allJourneys = journeyList.Select(ToJourney).ToList();
+                    UpdateDirectionOptions();
+                    ApplyDirectionFilter();
                 }
                 else
                 {
+                    _allJourneys = new List<TrainJourney>();
+                    TrainJourneys = new ObservableCollection<TrainJourney>();
                     EnableListView = false;
                     NoJourneyFound = true;
                     ButtonText = AppStrings.FindServices;
                     NoJourneyMsg = string.Format(AppMessages.NoJourneysForStation, _selectedStation);
                 }
 
-                RefreshTime = string.Format(AppMessages.CurrentStatusAsOf,DateTime.Now.ToString("hh:mm:ss tt"));
+                IsDataStale = false;
+                RefreshTime = string.Format(AppMessages.CurrentStatusAsOf, DateTime.Now.ToString("hh:mm:ss tt"));
             }
             catch (Exception ex)
             {
-                ShowError(string.Format(AppMessages.TrainServiceError, ex.Message));
+                if (EnableListView)
+                    IsDataStale = true;
+
+                // Background refreshes fail quietly (the list is flagged as stale); user-initiated ones explain what went wrong.
+                if (!isBackground)
+                    ShowError(string.Format(AppMessages.TrainServiceError, ex.Message));
             }
             finally
             {
                 IsBusy = false;
+                NotifyViewState();
                 _searchLock.Release();
             }
+        }
+
+        /// <summary>Turns the API's raw status into something readable ("No Information" means the train hasn't started yet).</summary>
+        private static string DescribeStatus(StationData journey)
+        {
+            var text = !string.IsNullOrWhiteSpace(journey.Lastlocation) ? journey.Lastlocation : journey.Status;
+
+            return string.IsNullOrWhiteSpace(text) || text.Equals("No Information", StringComparison.OrdinalIgnoreCase)
+                ? "Not yet departed"
+                : text;
+        }
+
+        private static bool IsPlaceholderTime(string? value) =>
+            string.IsNullOrWhiteSpace(value) || value == "00:00" || value == "00:00:00";
+
+        private static string FormatClock(string value) =>
+            DateTime.TryParseExact(value, new[] { "HH:mm", "HH:mm:ss" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+                ? time.ToString("hh:mm tt").ToLower()
+                : value;
+
+        private static TrainJourney ToJourney(StationData journey)
+        {
+            var late = journey.Late;
+            var state = late == 0 ? LateState.OnTime : late < 0 ? LateState.Early : LateState.Delayed;
+            var minutes = Math.Abs(late);
+            var plural = minutes > 1 ? "s" : "";
+
+            // A train starting at this station has a placeholder "00:00" arrival; show its departure time instead.
+            var useDeparture = IsPlaceholderTime(journey.Exparrival) && !IsPlaceholderTime(journey.Expdepart);
+            var expected = FormatClock(useDeparture ? journey.Expdepart : journey.Exparrival);
+
+            return new TrainJourney
+            {
+                TrainCode = journey.Traincode,
+                Origin = journey.Origin,
+                Destination = journey.Destination,
+                CurrentStatus = DescribeStatus(journey),
+                LastLocation = journey.Lastlocation,
+                DueIn = journey.Duein <= 0 ? "Due now" : $"{journey.Duein} min{(journey.Duein > 1 ? "s" : "")}",
+                DueValue = journey.Duein <= 0 ? "Due" : journey.Duein.ToString(CultureInfo.InvariantCulture),
+                DueUnit = journey.Duein <= 0 ? "now" : "min",
+                ExpectedArrival = expected,
+                ExpectedTimeLabel = $"{(useDeparture ? "Dep" : "Arr")} {expected}",
+                Late = minutes.ToString(CultureInfo.InvariantCulture),
+                LateState = state,
+                LateDisplay = state switch
+                {
+                    LateState.OnTime => "On time",
+                    LateState.Early => $"Early by {minutes} min{plural}",
+                    _ => $"Delayed {minutes} min{plural}"
+                },
+                Direction = journey.Direction,
+                TrainType = journey.Traintype,
+                IsTracking = JourneyTrackingService.Instance.IsTracking(journey.Traincode)
+            };
+        }
+
+        private void UpdateDirectionOptions()
+        {
+            var directions = _allJourneys
+                .Select(j => j.Direction)
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Distinct()
+                .OrderBy(d => d)
+                .ToList();
+
+            directions.Insert(0, AllDirections);
+            DirectionOptions = new ObservableCollection<string>(directions);
+
+            if (!directions.Contains(_selectedDirection))
+            {
+                _selectedDirection = AllDirections;
+                OnPropertyChanged(nameof(SelectedDirection));
+            }
+        }
+
+        private void ApplyDirectionFilter()
+        {
+            var filtered = _selectedDirection == AllDirections
+                ? _allJourneys
+                : _allJourneys.Where(j => j.Direction == _selectedDirection).ToList();
+
+            TrainJourneys = new ObservableCollection<TrainJourney>(filtered);
         }
 
         private async Task ExecuteLocationSearch()
@@ -410,14 +585,19 @@ namespace iRailTracker.ViewModel
                 if (IsFindNearbyStationChecked)
                 {
                     PlacesService _placesService = new PlacesService(_settings, _stationListService);
-                    var stationList = await _placesService.GetNearbyStationList(ShowError);
+                    var nearby = await _placesService.GetNearbyStationList(ShowError);
 
-                    if (stationList.Count > 0)
+                    // The user may have switched back to "Pick a station" while we waited for a GPS fix.
+                    if (nearby.Count > 0 && IsFindNearbyStationChecked)
                     {
-                        StationOptions = new ObservableCollection<string>(stationList);
+                        StationOptions = new ObservableCollection<string>(nearby);
                         IsStationListLoaded = true;
                         HideSearchButton = false;
                         ButtonText = AppStrings.FindServices;
+
+                        // The list is ordered nearest-first, so open the closest station straight away.
+                        SelectedStation = nearby[0];
+                        await ExecuteTrainServiceSearch(waitForLock: true);
                     }
                 }
             }
@@ -474,15 +654,50 @@ namespace iRailTracker.ViewModel
             if (journey is null)
                 return;
 
-            if (JourneyTrackingService.Instance.IsTracking(journey.TrainCode))
+            try
             {
-                await JourneyTrackingService.Instance.StopTracking(journey.TrainCode);
-                journey.IsTracking = false;
+                if (JourneyTrackingService.Instance.IsTracking(journey.TrainCode))
+                {
+                    await JourneyTrackingService.Instance.StopTracking(journey.TrainCode);
+                    journey.IsTracking = false;
+                }
+                else
+                {
+                    // Tracking is shown as a notification, so make sure the user has been asked (Android 13+).
+                    if (!await EnsureNotificationPermissionAsync())
+                        ShowError("Notifications are turned off, so you won't see live status updates. You can enable them in your device settings.");
+
+                    await JourneyTrackingService.Instance.StartTracking(journey, _settings.Data);
+                    journey.IsTracking = true;
+                }
             }
-            else
+            catch (Exception ex)
             {
-                await JourneyTrackingService.Instance.StartTracking(journey, _settings.Data);
-                journey.IsTracking = true;
+                ShowError($"Couldn't change tracking: {ex.Message}");
+            }
+        }
+
+        private void NotifyViewState()
+        {
+            OnPropertyChanged(nameof(ShowWelcome));
+            OnPropertyChanged(nameof(ShowSkeleton));
+        }
+
+        private static async Task<bool> EnsureNotificationPermissionAsync()
+        {
+            try
+            {
+                var permission = new Plugin.LocalNotification.Core.Models.NotificationPermission();
+
+                if (await Plugin.LocalNotification.LocalNotificationCenter.Current.AreNotificationsEnabled(permission))
+                    return true;
+
+                return await Plugin.LocalNotification.LocalNotificationCenter.Current.RequestNotificationPermission(permission);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Notification permission check failed: {ex.Message}");
+                return true; // Don't block tracking if the check itself fails.
             }
         }
 
@@ -499,6 +714,21 @@ namespace iRailTracker.ViewModel
             await nav.PushAsync(new TrainLiveStatusPage(journey, stationList));
         }
 
+        private void ToggleSelectedStationFavourite()
+        {
+            if (string.IsNullOrEmpty(_selectedStation))
+                return;
+
+            var favourites = FavouriteStationsStore.Load();
+
+            if (!favourites.Remove(_selectedStation))
+                favourites.Add(_selectedStation);
+
+            FavouriteStationsStore.Save(favourites);
+            FavouriteStations = new ObservableCollection<string>(favourites);
+            WeakReferenceMessenger.Default.Send(new FavouriteStationsChangedMessage(favourites));
+        }
+
         public async void Receive(AutoRefreshMessage message)
         {
             if (IsBusy || IsRefreshing) return;
@@ -511,11 +741,12 @@ namespace iRailTracker.ViewModel
 
             try
             {
-                await ExecuteTrainServiceSearch();
+                // Auto-refresh must always hit the network; the 60s cache would otherwise serve stale data.
+                await ExecuteTrainServiceSearch(bypassCache: true, isBackground: true);
             }
             catch (Exception ex)
             {
-                ShowError(string.Format(AppMessages.TrainServiceError, ex.Message));
+                System.Diagnostics.Debug.WriteLine($"Auto refresh failed: {ex.Message}");
             }
         }
 
@@ -545,7 +776,10 @@ namespace iRailTracker.ViewModel
                 return;
 
             WeakReferenceMessenger.Default.RegisterAll(this);
+            JourneyTrackingService.Instance.TrackingChanged += OnTrackingChanged;
             _isRegisteredForAutoRefreshMessages = true;
+
+            SyncTrackingState();
         }
 
         public void OnDisappearing()
@@ -555,8 +789,19 @@ namespace iRailTracker.ViewModel
             if (_isRegisteredForAutoRefreshMessages)
             {
                 WeakReferenceMessenger.Default.UnregisterAll(this);
+                JourneyTrackingService.Instance.TrackingChanged -= OnTrackingChanged;
                 _isRegisteredForAutoRefreshMessages = false;
             }
+        }
+
+        private void OnTrackingChanged(object? sender, EventArgs e) =>
+            MainThread.BeginInvokeOnMainThread(SyncTrackingState);
+
+        /// <summary>Keeps each card's bell in step with reality, e.g. when a train finishes its journey and tracking stops by itself.</summary>
+        private void SyncTrackingState()
+        {
+            foreach (var journey in _allJourneys)
+                journey.IsTracking = JourneyTrackingService.Instance.IsTracking(journey.TrainCode);
         }
 
         public async Task LoadFavouriteStationAsync()
@@ -571,11 +816,12 @@ namespace iRailTracker.ViewModel
             await LoadStationAsync(favourite);
         }
 
-        private async Task LoadStationAsync(string? station)
+        public async Task LoadStationAsync(string? station)
         {
             if (string.IsNullOrEmpty(station) || !_stationNames.Contains(station))
                 return;
 
+            IsFindNearbyStationChecked = false;
             IsLocateStationChecked = true;
             SelectedStation = station;
             await ExecuteTrainServiceSearch(waitForLock: true);

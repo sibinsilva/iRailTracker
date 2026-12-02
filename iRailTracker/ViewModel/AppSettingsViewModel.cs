@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging;
 using iRailTracker.Model;
 using iRailTracker.Service;
 using Plugin.LocalNotification;
@@ -14,6 +14,10 @@ namespace iRailTracker.ViewModel
 
         public AppSettingsViewModel(DataService<List<Station>> stationListService)
         {
+            // Appearance
+            var savedTheme = Preferences.Get(AppPreferences.ThemeMode, 0);
+            _selectedTheme = ThemeOptions.FirstOrDefault(x => x.Value == savedTheme) ?? ThemeOptions.First();
+
             // Auto refresh
             _isAutoRefreshEnabled = Preferences.Get(AppPreferences.AutoRefreshEnabled, false);
 
@@ -41,6 +45,32 @@ namespace iRailTracker.ViewModel
             SelectedDelayThreshold =
                 DelayThresholds.FirstOrDefault(x => x.Value == savedThreshold)
                 ?? DelayThresholds.First();
+        }
+
+        #endregion
+
+        #region Appearance
+
+        public ObservableCollection<RefreshIntervalOption> ThemeOptions { get; } =
+            new()
+            {
+                new() { Display = "System", Value = 0 },
+                new() { Display = "Light", Value = 1 },
+                new() { Display = "Dark", Value = 2 }
+            };
+
+        private RefreshIntervalOption? _selectedTheme;
+        public RefreshIntervalOption? SelectedTheme
+        {
+            get => _selectedTheme;
+            set
+            {
+                if (value is null || !SetProperty(ref _selectedTheme, value))
+                    return;
+
+                Preferences.Set(AppPreferences.ThemeMode, value.Value);
+                App.ApplyTheme(value.Value);
+            }
         }
 
         #endregion
@@ -120,7 +150,8 @@ namespace iRailTracker.ViewModel
             set => SetProperty(ref _selectedStationToAddIndex, value);
         }
 
-        public ICommand AddFavouriteCommand => new Command(() =>
+        private ICommand? _addFavouriteCommand;
+        public ICommand AddFavouriteCommand => _addFavouriteCommand ??= new Command(() =>
         {
             if (SelectedStationToAddIndex < 0 || SelectedStationToAddIndex >= StationNames.Count)
                 return;
@@ -136,7 +167,8 @@ namespace iRailTracker.ViewModel
             SelectedStationToAddIndex = -1;
         });
 
-        public ICommand RemoveFavouriteCommand => new Command<string>((station) =>
+        private ICommand? _removeFavouriteCommand;
+        public ICommand RemoveFavouriteCommand => _removeFavouriteCommand ??= new Command<string>((station) =>
         {
             if (string.IsNullOrEmpty(station))
                 return;
@@ -149,6 +181,21 @@ namespace iRailTracker.ViewModel
         {
             FavouriteStationsStore.Save(FavouriteStations.ToList());
             WeakReferenceMessenger.Default.Send(new FavouriteStationsChangedMessage(FavouriteStations.ToList()));
+        }
+
+        #endregion
+
+        #region Arrival Alerts
+
+        private bool _isArrivalAlertsEnabled = Preferences.Get(AppPreferences.ArrivalAlertsEnabled, true);
+        public bool IsArrivalAlertsEnabled
+        {
+            get => _isArrivalAlertsEnabled;
+            set
+            {
+                if (SetProperty(ref _isArrivalAlertsEnabled, value))
+                    Preferences.Set(AppPreferences.ArrivalAlertsEnabled, value);
+            }
         }
 
         #endregion

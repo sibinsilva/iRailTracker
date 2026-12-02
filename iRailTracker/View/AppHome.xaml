@@ -5,6 +5,7 @@
              xmlns:vm="clr-namespace:iRailTracker.ViewModel"
              xmlns:views="clr-namespace:iRailTracker.View"
              xmlns:converters="clr-namespace:iRailTracker.Converters"
+             NavigationPage.HasNavigationBar="False"
              Title="iRailTracker">
 
     <ContentPage.Resources>
@@ -13,76 +14,186 @@
         </ResourceDictionary>
     </ContentPage.Resources>
 
-    <NavigationPage.TitleView>
-        <HorizontalStackLayout Spacing="10" VerticalOptions="Center">
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+        <!-- APP BAR -->
+        <Grid Grid.Row="0"
+              ColumnDefinitions="Auto,*,Auto,Auto"
+              ColumnSpacing="4"
+              Padding="20,12,12,8">
+
             <Image Source="logo.png"
-                   HeightRequest="28"
-                   WidthRequest="28"
-                   VerticalOptions="Center" />
-            <Label Text="iRailTracker"
-                   FontSize="Title"
-                   FontAttributes="Bold"
-                   TextColor="White"
-                   VerticalOptions="Center" />
-        </HorizontalStackLayout>
-    </NavigationPage.TitleView>
+                   WidthRequest="34"
+                   HeightRequest="34"
+                   VerticalOptions="Center"
+                   SemanticProperties.Description="iRailTracker logo" />
 
-    <ContentPage.ToolbarItems>
-        <ToolbarItem
-            IconImageSource="settings.png"
-            Priority="0"
-            Order="Primary"
-            Command="{Binding OpenSettingsCommand}" />
-        <ToolbarItem
-            Text="About"
-            Priority="1"
-            Order="Secondary"
-            Clicked="OnAboutClicked" />
-    </ContentPage.ToolbarItems>
+            <VerticalStackLayout Grid.Column="1" Margin="12,0,0,0" VerticalOptions="Center" Spacing="0">
+                <Label Text="iRailTracker"
+                       Style="{StaticResource TitleLabel}" />
+                <Label Text="Live Irish Rail departures"
+                       Style="{StaticResource CaptionLabel}" />
+            </VerticalStackLayout>
 
-    <Grid RowDefinitions="Auto,Auto,*">
+            <Border Grid.Column="2"
+                    Style="{StaticResource SegmentTab}"
+                    StrokeShape="RoundRectangle 22"
+                    Padding="0"
+                    WidthRequest="44"
+                    HeightRequest="44"
+                    SemanticProperties.Description="Settings">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding OpenSettingsCommand}" />
+                </Border.GestureRecognizers>
+                <Path Style="{StaticResource Icon}" Data="{StaticResource IconSettings}" />
+            </Border>
 
-        <!-- HEADER -->
-        <views:AppHomeHeader Grid.Row="0" />
+            <Border Grid.Column="3"
+                    Style="{StaticResource SegmentTab}"
+                    StrokeShape="RoundRectangle 22"
+                    Padding="0"
+                    WidthRequest="44"
+                    HeightRequest="44"
+                    SemanticProperties.Description="More options">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnMoreTapped" />
+                </Border.GestureRecognizers>
+                <Path Style="{StaticResource Icon}" Data="{StaticResource IconMore}" />
+            </Border>
+        </Grid>
+
+        <!-- SEARCH PANEL -->
+        <views:AppHomeHeader Grid.Row="1" />
 
         <!-- FAVOURITE STATION CHIPS -->
-        <ScrollView Grid.Row="1"
+        <ScrollView Grid.Row="2"
                     Orientation="Horizontal"
+                    HorizontalScrollBarVisibility="Never"
                     IsVisible="{Binding FavouriteStations.Count, Converter={StaticResource CountToBoolConverter}}">
             <HorizontalStackLayout Spacing="8"
-                                   Padding="12,0,12,8"
+                                   Padding="16,0,16,8"
                                    BindableLayout.ItemsSource="{Binding FavouriteStations}">
                 <BindableLayout.ItemTemplate>
                     <DataTemplate>
-                        <Border StrokeShape="RoundRectangle 16"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource CardBackgroundLight}, Dark={StaticResource CardBackgroundDark}}"
-                                Padding="14,6">
+                        <Border Style="{StaticResource Chip}"
+                                SemanticProperties.Description="{Binding ., StringFormat='Favourite station {0}'}">
                             <Border.GestureRecognizers>
                                 <TapGestureRecognizer
                                     Command="{Binding Source={RelativeSource AncestorType={x:Type vm:AppHomeViewModel}}, Path=SelectFavouriteCommand}"
                                     CommandParameter="{Binding .}" />
                             </Border.GestureRecognizers>
-                            <Label Text="{Binding .}" FontSize="13" />
+                            <HorizontalStackLayout Spacing="6">
+                                <Path Style="{StaticResource Icon}"
+                                      Data="{StaticResource IconStar}"
+                                      WidthRequest="14" HeightRequest="14"
+                                      Fill="#F59E0B" />
+                                <Label Text="{Binding .}" FontSize="13" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
                         </Border>
                     </DataTemplate>
                 </BindableLayout.ItemTemplate>
             </HorizontalStackLayout>
         </ScrollView>
 
-        <!-- LIST -->
-        <views:AppHomeListView x:Name="JourneysListView" Grid.Row="2" />
+        <!-- CONTENT AREA -->
+        <Grid Grid.Row="3">
 
-        <!-- EMPTY / NO DATA OVERLAY -->
-        <Grid Grid.Row="2"
-              IsVisible="{Binding NoJourneyFound}"
-              Padding="32,16">
+            <views:AppHomeListView x:Name="JourneysListView" />
 
-            <Label Text="{Binding NoJourneyMsg}"
-                   FontSize="16"
-                   LineBreakMode="WordWrap"
-                   HorizontalOptions="Fill"
-                   VerticalOptions="Center"
-                   HorizontalTextAlignment="Center" />
+            <!-- SKELETON (shown while the first departures load) -->
+            <VerticalStackLayout x:Name="SkeletonPanel"
+                                 IsVisible="{Binding ShowSkeleton}"
+                                 Padding="16,8"
+                                 Spacing="12"
+                                 InputTransparent="True"
+                                 AutomationProperties.IsInAccessibleTree="False">
+                <Border Style="{StaticResource Card}" HeightRequest="150">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+                        <BoxView Style="{StaticResource SkeletonBar}" WidthRequest="60" HeightRequest="16" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="1" Style="{StaticResource SkeletonBar}" WidthRequest="190" HeightRequest="22" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="2" Style="{StaticResource SkeletonBar}" WidthRequest="130" HeightRequest="14" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="3" Style="{StaticResource SkeletonBar}" WidthRequest="100" HeightRequest="24" HorizontalOptions="Start" />
+                        <BoxView Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource SkeletonBar}" WidthRequest="48" HeightRequest="48" />
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource Card}" HeightRequest="150">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+                        <BoxView Style="{StaticResource SkeletonBar}" WidthRequest="60" HeightRequest="16" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="1" Style="{StaticResource SkeletonBar}" WidthRequest="150" HeightRequest="22" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="2" Style="{StaticResource SkeletonBar}" WidthRequest="170" HeightRequest="14" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="3" Style="{StaticResource SkeletonBar}" WidthRequest="100" HeightRequest="24" HorizontalOptions="Start" />
+                        <BoxView Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource SkeletonBar}" WidthRequest="48" HeightRequest="48" />
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource Card}" HeightRequest="150">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+                        <BoxView Style="{StaticResource SkeletonBar}" WidthRequest="60" HeightRequest="16" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="1" Style="{StaticResource SkeletonBar}" WidthRequest="170" HeightRequest="22" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="2" Style="{StaticResource SkeletonBar}" WidthRequest="110" HeightRequest="14" HorizontalOptions="Start" />
+                        <BoxView Grid.Row="3" Style="{StaticResource SkeletonBar}" WidthRequest="100" HeightRequest="24" HorizontalOptions="Start" />
+                        <BoxView Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource SkeletonBar}" WidthRequest="48" HeightRequest="48" />
+                    </Grid>
+                </Border>
+            </VerticalStackLayout>
+
+            <!-- WELCOME / EMPTY STATE -->
+            <VerticalStackLayout IsVisible="{Binding ShowWelcome}"
+                                 Padding="40,24"
+                                 Spacing="14"
+                                 VerticalOptions="Center">
+                <Border StrokeThickness="0"
+                        StrokeShape="RoundRectangle 36"
+                        WidthRequest="72"
+                        HeightRequest="72"
+                        HorizontalOptions="Center"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}">
+                    <Path Style="{StaticResource PrimaryIcon}"
+                          Data="{StaticResource IconTrain}"
+                          WidthRequest="36" HeightRequest="36" />
+                </Border>
+                <Label Text="Where are you heading?"
+                       Style="{StaticResource TitleLabel}"
+                       HorizontalTextAlignment="Center" />
+                <Label Text="Choose a station to see live departures, delays and arrival times. Star your regular stations for one-tap access."
+                       Style="{StaticResource SecondaryLabel}"
+                       FontSize="14"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+
+            <!-- NO SERVICES -->
+            <VerticalStackLayout IsVisible="{Binding NoJourneyFound}"
+                                 Padding="40,24"
+                                 Spacing="10"
+                                 VerticalOptions="Center">
+                <Path Style="{StaticResource MutedIcon}"
+                      Data="{StaticResource IconTrain}"
+                      WidthRequest="44" HeightRequest="44" />
+                <Label Text="{Binding NoJourneyMsg}"
+                       Style="{StaticResource SecondaryLabel}"
+                       FontSize="15"
+                       LineBreakMode="WordWrap"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+
+            <!-- TOAST -->
+            <Border x:Name="ToastBorder"
+                    IsVisible="False"
+                    Opacity="0"
+                    VerticalOptions="End"
+                    HorizontalOptions="Center"
+                    Margin="16,0,16,24"
+                    Padding="16,12"
+                    StrokeThickness="0"
+                    StrokeShape="RoundRectangle 16"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource Gray900}, Dark={StaticResource Gray100}}">
+                <Border.Shadow>
+                    <Shadow Radius="16" Opacity="0.25" Offset="0,4" />
+                </Border.Shadow>
+                <Label x:Name="ToastLabel"
+                       FontSize="14"
+                       LineBreakMode="WordWrap"
+                       TextColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray950}}" />
+            </Border>
         </Grid>
 
     </Grid>

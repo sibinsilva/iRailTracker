@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -13,5 +13,8 @@ namespace iRailTracker
         public const string LastSeenChangelogVersion = "last_seen_changelog_version";
         public const string DelayNotificationsEnabled = "delay_notifications_enabled";
         public const string DelayNotificationThresholdMinutes = "delay_notification_threshold_minutes";
+        public const string TrackedJourneys = "tracked_journeys";
+        public const string ThemeMode = "theme_mode";
+        public const string ArrivalAlertsEnabled = "arrival_alerts_enabled";
     }
 }

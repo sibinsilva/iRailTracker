@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using iRailTracker.Model;
 using Plugin.LocalNotification;
 using Plugin.LocalNotification.Core.Models;
@@ -7,11 +9,16 @@ namespace iRailTracker.Service
 {
     public class JourneyTrackingService
     {
+        private const int MinimumPollSeconds = 15;
+        private const int MaximumBackoffSeconds = 120;
+        private static readonly TimeSpan BoardCacheDuration = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan ArrivalGrace = TimeSpan.FromMinutes(5);
+
         private static JourneyTrackingService? _instance;
         public static JourneyTrackingService Instance =>
             _instance ??= new JourneyTrackingService();
 
-        private class TrackedJourney
+        private sealed class TrackedJourney
         {
             public required string TrainCode { get; init; }
             public required string Origin { get; init; }
@@ -20,63 +27,181 @@ namespace iRailTracker.Service
             public CancellationTokenSource Cts { get; } = new();
         }
 
-        private readonly Dictionary<string, TrackedJourney> _tracked = new();
-        private int _nextNotificationId = 5000;
+        private sealed record PersistedJourney(string TrainCode, string Origin, string Destination);
 
-        public JourneyTrackingService() { }
+        private readonly ConcurrentDictionary<string, TrackedJourney> _tracked = new();
+        private readonly ConcurrentDictionary<string, (DateTime FetchedAt, List<StationData> Board)> _boardCache = new();
+        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly StationService _stationService;
+        private readonly ConcurrentDictionary<string, byte> _arrivalNotified = new();
+        private int _nextNotificationId = 5000;
+        private string? _foregroundOwner;
+
+        public JourneyTrackingService() : this(new StationService()) { }
+
+        public JourneyTrackingService(StationService stationService)
+        {
+            _stationService = stationService;
+        }
+
+        /// <summary>Raised on any thread whenever the set of tracked trains changes.</summary>
+        public event EventHandler? TrackingChanged;
 
         public bool IsTracking(string trainCode) => _tracked.ContainsKey(trainCode);
 
+        public IReadOnlyCollection<string> TrackedTrainCodes => _tracked.Keys.ToList();
+
         public async Task StartTracking(TrainJourney journey, Settings settings)
         {
-            if (_tracked.ContainsKey(journey.TrainCode))
-                return;
+            await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings);
+        }
 
-            var tracked = new TrackedJourney
+        public async Task StartTracking(string trainCode, string origin, string destination, Settings settings)
+        {
+            TrackedJourney tracked;
+
+            await _gate.WaitAsync();
+            try
             {
-                TrainCode = journey.TrainCode,
-                Origin = journey.Origin,
-                Destination = journey.Destination,
-                NotificationId = _nextNotificationId++
-            };
-            _tracked[journey.TrainCode] = tracked;
+                if (_tracked.ContainsKey(trainCode))
+                    return;
 
-            if (_tracked.Count == 1)
-                await StartForegroundServiceAsync(tracked);
+                tracked = new TrackedJourney
+                {
+                    TrainCode = trainCode,
+                    Origin = origin,
+                    Destination = destination,
+                    NotificationId = Interlocked.Increment(ref _nextNotificationId)
+                };
+                _tracked[trainCode] = tracked;
 
-            _ = PollLoop(tracked, settings);
+                if (_foregroundOwner is null)
+                {
+                    _foregroundOwner = trainCode;
+                    await StartForegroundServiceAsync(tracked);
+                }
+
+                Persist();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            TrackingChanged?.Invoke(this, EventArgs.Empty);
+            _ = Task.Run(() => PollLoop(tracked, settings));
         }
 
         public async Task StopTracking(string trainCode)
         {
-            if (!_tracked.TryGetValue(trainCode, out var tracked))
+            await _gate.WaitAsync();
+            try
+            {
+                if (!_tracked.TryRemove(trainCode, out var tracked))
+                    return;
+
+                tracked.Cts.Cancel();
+                _arrivalNotified.TryRemove(trainCode, out _);
+                LocalNotificationCenter.Current.Cancel(tracked.NotificationId);
+
+                if (_foregroundOwner == trainCode)
+                {
+                    _foregroundOwner = null;
+                    await StopForegroundServiceAsync();
+
+                    // Hand the foreground service to another tracked train so the app keeps running in the background.
+                    var next = _tracked.Values.FirstOrDefault();
+                    if (next is not null)
+                    {
+                        _foregroundOwner = next.TrainCode;
+                        await StartForegroundServiceAsync(next);
+                    }
+                }
+
+                Persist();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            TrackingChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Re-starts tracking for journeys that were being tracked when the app was last closed.
+        /// Trains that have since finished are dropped by their first poll.
+        /// </summary>
+        public async Task RestoreAsync(Settings settings)
+        {
+            var json = Preferences.Get(AppPreferences.TrackedJourneys, string.Empty);
+            if (string.IsNullOrEmpty(json))
                 return;
 
-            tracked.Cts.Cancel();
-            _tracked.Remove(trainCode);
+            List<PersistedJourney>? saved;
+            try
+            {
+                saved = JsonSerializer.Deserialize<List<PersistedJourney>>(json);
+            }
+            catch (JsonException)
+            {
+                Preferences.Remove(AppPreferences.TrackedJourneys);
+                return;
+            }
 
-            LocalNotificationCenter.Current.Cancel(tracked.NotificationId);
+            foreach (var journey in saved ?? [])
+                await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings);
+        }
 
-            if (_tracked.Count == 0)
-                await StopForegroundServiceAsync();
+        private void Persist()
+        {
+            var snapshot = _tracked.Values
+                .Select(t => new PersistedJourney(t.TrainCode, t.Origin, t.Destination))
+                .ToList();
+
+            if (snapshot.Count == 0)
+                Preferences.Remove(AppPreferences.TrackedJourneys);
+            else
+                Preferences.Set(AppPreferences.TrackedJourneys, JsonSerializer.Serialize(snapshot));
         }
 
         private async Task PollLoop(TrackedJourney tracked, Settings settings)
         {
-            await PollOnce(tracked, settings);
-
-            var intervalSeconds = Math.Max(Preferences.Get(AppPreferences.RefreshIntervalSeconds, 30), 15);
+            var failures = 0;
+            var token = tracked.Cts.Token;
 
             try
             {
-                while (!tracked.Cts.IsCancellationRequested)
+                while (!token.IsCancellationRequested)
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), tracked.Cts.Token);
-                    await PollOnce(tracked, settings);
+                    try
+                    {
+                        await PollOnce(tracked, settings);
+                        failures = 0;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures++;
+                        System.Diagnostics.Debug.WriteLine($"Tracking poll failed for {tracked.TrainCode}: {ex.Message}");
+                        await TryShowStatusAsync(tracked, "Connection lost · retrying…");
+                    }
+
+                    // Re-read the interval every iteration so settings changes apply to trains already being tracked.
+                    var interval = Math.Max(Preferences.Get(AppPreferences.RefreshIntervalSeconds, 30), MinimumPollSeconds);
+                    var delay = failures == 0
+                        ? interval
+                        : Math.Min(interval * (1 << Math.Min(failures, 3)), MaximumBackoffSeconds);
+
+                    await Task.Delay(TimeSpan.FromSeconds(delay), token);
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
+                // Tracking was stopped.
             }
         }
 
@@ -85,15 +210,19 @@ namespace iRailTracker.Service
             if (tracked.Cts.IsCancellationRequested)
                 return;
 
-            var stationService = new StationService();
-            var movements = await stationService.GetTrainMovementsAsync(settings, tracked.TrainCode, _ => { });
+            var movements = await _stationService.GetTrainMovementsAsync(settings, tracked.TrainCode, _ => { });
 
-            if (movements.Count == 0 || tracked.Cts.IsCancellationRequested)
+            // The movements call swallows errors; an empty list for a running train means we have no data this tick.
+            if (movements.Count == 0)
+                throw new ServiceException("No movement data available.");
+
+            if (tracked.Cts.IsCancellationRequested)
                 return;
 
             var destinationStop = movements.FirstOrDefault(m => m.LocationType == "D");
 
-            if (destinationStop is not null && HasJourneyEnded(destinationStop))
+            if (destinationStop is not null &&
+                TrainMovementAnalysis.HasArrivedAndDeparted(destinationStop.ExpectedArrival, DateTime.Now, ArrivalGrace))
             {
                 await StopTracking(tracked.TrainCode);
                 return;
@@ -101,9 +230,21 @@ namespace iRailTracker.Service
 
             var currentStop = TrainMovementAnalysis.DetermineCurrentStop(movements, DateTime.Now);
             var currentLocation = currentStop?.LocationFullName ?? tracked.Origin;
-            var lateMinutes = await GetOfficialDelayMinutes(stationService, settings, tracked, movements);
+            var lateMinutes = await GetOfficialDelayMinutes(settings, tracked, movements);
+
+            if (tracked.Cts.IsCancellationRequested)
+                return;
 
             await ShowStatusNotification(tracked, currentLocation, lateMinutes);
+
+            // One-off heads-up when the destination is the next stop.
+            var nextStop = TrainMovementAnalysis.DetermineNextStop(movements, DateTime.Now);
+            if (nextStop?.LocationType == "D" &&
+                Preferences.Get(AppPreferences.ArrivalAlertsEnabled, true) &&
+                _arrivalNotified.TryAdd(tracked.TrainCode, 0))
+            {
+                await ShowArrivalNotification(tracked);
+            }
 
             if (Preferences.Get(AppPreferences.DelayNotificationsEnabled, false))
             {
@@ -116,50 +257,77 @@ namespace iRailTracker.Service
         /// <summary>
         /// Looks up the train's official, live "Late" value from the departure board of the next
         /// station it hasn't reached yet - the same field and endpoint the Home page cards use, so the
-        /// tracking notification always agrees with what's shown there.
+        /// tracking notification always agrees with what's shown there. Boards are cached briefly so
+        /// several trains approaching the same station share one request.
         /// </summary>
-        private static async Task<int> GetOfficialDelayMinutes(
-            StationService stationService, Settings settings, TrackedJourney tracked, List<TrainMovement> movements)
+        private async Task<int> GetOfficialDelayMinutes(Settings settings, TrackedJourney tracked, List<TrainMovement> movements)
         {
             var nextStop = TrainMovementAnalysis.DetermineNextStop(movements, DateTime.Now);
             if (nextStop is null)
                 return 0;
 
-            var board = await stationService.GetTrainServicesAsync(settings, nextStop.LocationCode, _ => { });
+            var board = await GetBoardAsync(settings, nextStop.LocationCode);
             var match = board.FirstOrDefault(s => s.Traincode.Trim() == tracked.TrainCode.Trim());
 
             return match?.Late ?? 0;
         }
 
-        private static bool HasJourneyEnded(TrainMovement destinationStop)
+        private async Task<List<StationData>> GetBoardAsync(Settings settings, string stationCode)
         {
-            if (!DateTime.TryParseExact(destinationStop.ExpectedArrival, "HH:mm:ss",
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var expectedArrival))
+            if (_boardCache.TryGetValue(stationCode, out var cached) &&
+                DateTime.UtcNow - cached.FetchedAt < BoardCacheDuration)
             {
-                return false;
+                return cached.Board;
             }
 
-            var now = DateTime.Now;
-            var arrivalToday = now.Date + expectedArrival.TimeOfDay;
-
-            return now - arrivalToday > TimeSpan.FromMinutes(5);
+            var board = await _stationService.GetTrainServicesAsync(settings, stationCode, _ => { });
+            _boardCache[stationCode] = (DateTime.UtcNow, board);
+            return board;
         }
 
-        private static async Task ShowStatusNotification(TrackedJourney tracked, string currentLocation, int lateMinutes)
+        private static string FormatStatus(string currentLocation, int lateMinutes) => lateMinutes switch
         {
-            var statusText = lateMinutes switch
+            > 0 => $"Near {currentLocation} · Delayed {lateMinutes} min",
+            < 0 => $"Near {currentLocation} · Early by {Math.Abs(lateMinutes)} min",
+            _ => $"Near {currentLocation} · On time"
+        };
+
+        private static Task ShowStatusNotification(TrackedJourney tracked, string currentLocation, int lateMinutes) =>
+            ShowNotification(tracked, FormatStatus(currentLocation, lateMinutes));
+
+        private static async Task TryShowStatusAsync(TrackedJourney tracked, string text)
+        {
+            try
             {
-                > 0 => $"Near {currentLocation} · Delayed {lateMinutes} min",
-                < 0 => $"Near {currentLocation} · Early by {Math.Abs(lateMinutes)} min",
-                _ => $"Near {currentLocation} · On time"
+                if (!tracked.Cts.IsCancellationRequested)
+                    await ShowNotification(tracked, text);
+            }
+            catch
+            {
+                // Best effort only.
+            }
+        }
+
+        private static async Task ShowArrivalNotification(TrackedJourney tracked)
+        {
+            var notification = new NotificationRequest
+            {
+                NotificationId = tracked.NotificationId + 100000,
+                Title = "Arriving soon",
+                Description = $"{tracked.Destination} is your next stop.",
+                ReturningData = tracked.TrainCode
             };
 
+            await LocalNotificationCenter.Current.Show(notification);
+        }
+
+        private static async Task ShowNotification(TrackedJourney tracked, string description)
+        {
             var notification = new NotificationRequest
             {
                 NotificationId = tracked.NotificationId,
                 Title = $"{tracked.Origin} → {tracked.Destination}",
-                Description = statusText,
+                Description = description,
                 ReturningData = tracked.TrainCode,
                 Android =
                 {

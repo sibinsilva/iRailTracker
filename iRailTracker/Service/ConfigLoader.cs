@@ -1,14 +1,14 @@
 ﻿using iRailTracker.Model;
 using Microsoft.Extensions.Configuration;
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Threading.Tasks;
+using System.Text.Json;
 
 namespace iRailTracker.Service
 {
     public class ConfigLoader
     {
+        private const string StationCacheFileName = "stations-cache.json";
+
         private readonly DataService<Settings> _settingsService;
         private readonly DataService<List<Station>> _stationListService;
 
@@ -18,35 +18,92 @@ namespace iRailTracker.Service
             _stationListService = stationListService;
         }
 
+        /// <summary>
+        /// Loads app settings and the station list. If the network is unavailable the last cached
+        /// station list is used so the app still starts offline.
+        /// </summary>
+        /// <returns><c>true</c> when the app has a usable station list.</returns>
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Settings))]
-        public async Task LoadSettingsAsync(IConfiguration configuration, Action<string>? errorCallback = null)
+        public async Task<bool> LoadSettingsAsync(IConfiguration configuration, Action<string>? errorCallback = null)
         {
             try
             {
-                // Load settings from configuration
                 var settings = configuration.GetRequiredSection("Settings").Get<Settings>();
                 if (settings == null)
                 {
                     errorCallback?.Invoke("Failed to load settings from configuration.");
-                    return;
+                    return false;
                 }
 
                 _settingsService.Data = settings;
 
-                // Fetch station list
-                var stationService = new StationService();
-                var stationList = await stationService.GetAllStationsAsync(settings, errorCallback);
-                if (stationList == null)
+                try
                 {
-                    errorCallback?.Invoke("Failed to load station list.");
-                    return;
+                    var stationService = new StationService();
+                    var stationList = await stationService.GetAllStationsAsync(settings, null);
+
+                    if (stationList.Count > 0)
+                    {
+                        _stationListService.Data = stationList;
+                        SaveStationCache(stationList);
+                        return true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    var cached = LoadStationCache();
+                    if (cached.Count > 0)
+                    {
+                        _stationListService.Data = cached;
+                        return true;
+                    }
+
+                    errorCallback?.Invoke($"Couldn't load the station list. Check your connection and try again.\n\n{ex.Message}");
+                    return false;
                 }
 
-                _stationListService.Data = stationList;
+                var fallback = LoadStationCache();
+                if (fallback.Count > 0)
+                {
+                    _stationListService.Data = fallback;
+                    return true;
+                }
+
+                errorCallback?.Invoke("The station list came back empty. Please try again.");
+                return false;
             }
             catch (Exception ex)
             {
                 errorCallback?.Invoke($"An error occurred while loading settings: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static string CachePath => Path.Combine(FileSystem.AppDataDirectory, StationCacheFileName);
+
+        private static void SaveStationCache(List<Station> stations)
+        {
+            try
+            {
+                File.WriteAllText(CachePath, JsonSerializer.Serialize(stations));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Station cache write failed: {ex.Message}");
+            }
+        }
+
+        private static List<Station> LoadStationCache()
+        {
+            try
+            {
+                return File.Exists(CachePath)
+                    ? JsonSerializer.Deserialize<List<Station>>(File.ReadAllText(CachePath)) ?? []
+                    : [];
+            }
+            catch
+            {
+                return [];
             }
         }
     }

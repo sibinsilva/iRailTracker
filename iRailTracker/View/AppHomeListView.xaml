@@ -4,127 +4,188 @@
              x:Class="iRailTracker.View.AppHomeListView"
              xmlns:vm="clr-namespace:iRailTracker.ViewModel"
              xmlns:strings="clr-namespace:iRailTracker.Resources.Strings"
-             xmlns:views="clr-namespace:iRailTracker.View"
-             xmlns:converters="clr-namespace:iRailTracker.Converters">
-
-    <ContentView.Resources>
-        <ResourceDictionary>
-            <converters:BellGlyphConverter x:Key="BellGlyphConverter" />
-            <converters:BellOpacityConverter x:Key="BellOpacityConverter" />
-        </ResourceDictionary>
-    </ContentView.Resources>
+             xmlns:views="clr-namespace:iRailTracker.View">
 
     <Grid IsVisible="{Binding EnableListView}"
-          RowDefinitions="Auto,*"
-          Padding="4">
+          RowDefinitions="Auto,*">
 
-        <!-- OPTIONAL HEADER (can remove if not needed) -->
-        <Label Grid.Row="0"
-               Text="{x:Static strings:AppStrings.LiveTrainJourneys}"
-               FontSize="Medium"
-               FontAttributes="Bold"
-               Margin="8,4"
-               IsVisible="False" />
+        <!-- DIRECTION FILTER CHIPS -->
+        <CollectionView Grid.Row="0"
+                        ItemsSource="{Binding DirectionOptions}"
+                        SelectionMode="Single"
+                        SelectedItem="{Binding SelectedDirection, Mode=TwoWay}"
+                        IsVisible="{Binding HasDirectionFilter}"
+                        HeightRequest="48"
+                        Margin="0,0,0,4">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.Header>
+                <BoxView WidthRequest="8" BackgroundColor="Transparent" />
+            </CollectionView.Header>
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource Chip}" VerticalOptions="Center">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroupList><VisualStateGroup Name="CommonStates">
+                                <VisualState Name="Normal" />
+                                <VisualState Name="Selected">
+                                    <VisualState.Setters>
+                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}" />
+                                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup></VisualStateGroupList>
+                        </VisualStateManager.VisualStateGroups>
+                        <Label Text="{Binding .}"
+                               Style="{StaticResource ChipLabel}">
+                    </Label>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
 
-        <!-- CARD LIST -->
+        <!-- JOURNEY CARDS -->
         <RefreshView Grid.Row="1"
-             IsRefreshing="{Binding IsRefreshing}"
-             Command="{Binding RefreshCommand}"
-             IsEnabled="{Binding EnableListView}">
-            <CollectionView
-                        x:Name="JourneysCollectionView"
-                        ItemsSource="{Binding TrainJourneys}"
-                        VerticalOptions="Fill"
-                        HorizontalOptions="Fill"
-                        Margin="6"
-                        >
+                     IsRefreshing="{Binding IsRefreshing}"
+                     Command="{Binding RefreshCommand}"
+                     IsEnabled="{Binding EnableListView}">
+            <CollectionView x:Name="JourneysCollectionView"
+                            ItemsSource="{Binding TrainJourneys}"
+                            SelectionMode="None"
+                            VerticalOptions="Fill"
+                            HorizontalOptions="Fill">
+
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="12" />
+                </CollectionView.ItemsLayout>
+
+                <CollectionView.Header>
+                    <BoxView HeightRequest="2" BackgroundColor="Transparent" />
+                </CollectionView.Header>
+                <CollectionView.Footer>
+                    <BoxView HeightRequest="24" BackgroundColor="Transparent" />
+                </CollectionView.Footer>
 
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
 
-                        <Border Stroke="{AppThemeBinding Light={StaticResource CardStrokeLight}, Dark={StaticResource CardStrokeDark}}"
-                            StrokeShape="RoundRectangle 12"
-                            StrokeThickness="1"
-                            Padding="14"
-                            Margin="0,6"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource CardBackgroundLight}, Dark={StaticResource CardBackgroundDark}}">
-
+                        <Border Style="{StaticResource Card}"
+                                Margin="16,0"
+                                SemanticProperties.Description="{Binding Destination, StringFormat='Train to {0}'}"
+                                SemanticProperties.Hint="Double tap to see the live map">
                             <Border.GestureRecognizers>
                                 <TapGestureRecognizer
                                     Command="{Binding BindingContext.OpenJourneyCommand, Source={RelativeSource AncestorType={x:Type views:AppHomeListView}}}"
                                     CommandParameter="{Binding .}" />
                             </Border.GestureRecognizers>
 
-                            <VerticalStackLayout Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
 
-                                <!-- ROUTE + TRACKING BELL -->
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <Label Grid.Column="0"
-                                       FontSize="16"
-                                       FontAttributes="Bold"
-                                       LineBreakMode="WordWrap">
-                                        <Label.FormattedText>
-                                            <FormattedString>
-                                                <Span Text="{Binding Origin}" />
-                                                <Span Text=" → " />
-                                                <Span Text="{Binding Destination}" />
-                                            </FormattedString>
-                                        </Label.FormattedText>
-                                    </Label>
+                                <!-- LEFT: route, status, delay -->
+                                <VerticalStackLayout Grid.Column="0" Spacing="8">
 
-                                    <Label Grid.Column="1"
-                                       Text="{Binding IsTracking, Converter={StaticResource BellGlyphConverter}}"
-                                       FontSize="20"
-                                       VerticalOptions="Start"
-                                       Opacity="{Binding IsTracking, Converter={StaticResource BellOpacityConverter}}">
-                                        <Label.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="8">
+                                        <Border StrokeThickness="0"
+                                                StrokeShape="RoundRectangle 8"
+                                                Padding="8,2"
+                                                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}">
+                                            <Label Text="{Binding TrainCode}"
+                                                   FontFamily="OpenSansSemibold"
+                                                   FontSize="12"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                        </Border>
+                                        <Label Text="{Binding TrainType}"
+                                               Style="{StaticResource CaptionLabel}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+
+                                    <VerticalStackLayout Spacing="2">
+                                        <Label Text="{Binding Destination}"
+                                               Style="{StaticResource TitleLabel}"
+                                               FontSize="18"
+                                               LineBreakMode="TailTruncation"
+                                               MaxLines="2" />
+                                        <Label Text="{Binding Origin, StringFormat='from {0}'}"
+                                               Style="{StaticResource SecondaryLabel}"
+                                               LineBreakMode="TailTruncation" />
+                                    </VerticalStackLayout>
+
+                                    <Label Text="{Binding CurrentStatus}"
+                                           Style="{StaticResource SecondaryLabel}"
+                                           LineBreakMode="WordWrap"
+                                           MaxLines="2" />
+
+                                    <HorizontalStackLayout Spacing="10">
+                                        <Border Style="{StaticResource StatusChip}">
+                                            <Border.Triggers>
+                                                <DataTrigger TargetType="Border" Binding="{Binding IsDelayed}" Value="True">
+                                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource DelayedSoftLight}, Dark={StaticResource DelayedSoftDark}}" />
+                                                </DataTrigger>
+                                                <DataTrigger TargetType="Border" Binding="{Binding IsEarly}" Value="True">
+                                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource EarlySoftLight}, Dark={StaticResource EarlySoftDark}}" />
+                                                </DataTrigger>
+                                            </Border.Triggers>
+                                            <Label Text="{Binding LateDisplay}" Style="{StaticResource StatusChipLabel}">
+                                                <Label.Triggers>
+                                                    <DataTrigger TargetType="Label" Binding="{Binding IsDelayed}" Value="True">
+                                                        <Setter Property="TextColor" Value="{StaticResource DelayedColor}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger TargetType="Label" Binding="{Binding IsEarly}" Value="True">
+                                                        <Setter Property="TextColor" Value="{StaticResource EarlyColor}" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
+                                        </Border>
+                                        <Label Text="{Binding ExpectedTimeLabel}"
+                                               Style="{StaticResource CaptionLabel}"
+                                               VerticalOptions="Center" />
+                                    </HorizontalStackLayout>
+                                </VerticalStackLayout>
+
+                                <!-- RIGHT: countdown + tracking bell -->
+                                <VerticalStackLayout Grid.Column="1" Spacing="10" HorizontalOptions="End" VerticalOptions="Start">
+
+                                    <VerticalStackLayout Spacing="0" HorizontalOptions="Center" MinimumWidthRequest="56">
+                                        <Label Text="{Binding DueValue}"
+                                               FontFamily="OpenSansSemibold"
+                                               FontSize="30"
+                                               HorizontalTextAlignment="Center"
+                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                        <Label Text="{Binding DueUnit}"
+                                               Style="{StaticResource CaptionLabel}"
+                                               HorizontalTextAlignment="Center" />
+                                    </VerticalStackLayout>
+
+                                    <Border Style="{StaticResource SegmentTab}"
+                                            StrokeShape="RoundRectangle 20"
+                                            Padding="0"
+                                            WidthRequest="40"
+                                            HeightRequest="40"
+                                            HorizontalOptions="Center"
+                                            SemanticProperties.Description="Track this journey with notifications">
+                                        <Border.GestureRecognizers>
                                             <TapGestureRecognizer
                                                 Command="{Binding BindingContext.ToggleTrackingCommand, Source={RelativeSource AncestorType={x:Type views:AppHomeListView}}}"
                                                 CommandParameter="{Binding .}" />
-                                        </Label.GestureRecognizers>
-                                    </Label>
-                                </Grid>
-
-                                <!-- CURRENT STATUS -->
-                                <Label Text="{Binding CurrentStatus}"
-                                   FontSize="13"
-                                   LineBreakMode="WordWrap"
-                                   TextColor="{AppThemeBinding Light={StaticResource SubtleTextLight}, Dark={StaticResource SubtleTextDark}}" />
-
-                                <!-- TIMING GRID -->
-                                <Grid ColumnDefinitions="*,*"
-                                  RowDefinitions="Auto,Auto"
-                                  Margin="0,6,0,0">
-
-                                    <Label Text="Arriving in"
-                                       FontSize="13"
-                                       TextColor="{AppThemeBinding Light={StaticResource MutedTextLight}, Dark={StaticResource MutedTextDark}}" />
-
-                                    <Label Text="{Binding DueIn}"
-                                       Grid.Column="1"
-                                       HorizontalTextAlignment="End"
-                                       FontSize="13" />
-
-                                    <Label Text="Expected"
-                                       Grid.Row="1"
-                                       FontSize="13"
-                                       TextColor="{AppThemeBinding Light={StaticResource MutedTextLight}, Dark={StaticResource MutedTextDark}}" />
-
-                                    <Label Text="{Binding ExpectedArrival}"
-                                       Grid.Row="1"
-                                       Grid.Column="1"
-                                       HorizontalTextAlignment="End"
-                                       FontSize="13" />
-                                </Grid>
-
-                                <!-- DELAY -->
-                                <Label Text="{Binding LateDisplay}"
-                                   FontSize="13"
-                                   HorizontalOptions="End"
-                                   TextColor="{Binding LateColor}" />
-
-                            </VerticalStackLayout>
-
+                                        </Border.GestureRecognizers>
+                                        <Border.Triggers>
+                                            <DataTrigger TargetType="Border" Binding="{Binding IsTracking}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}" />
+                                            </DataTrigger>
+                                        </Border.Triggers>
+                                        <Path Style="{StaticResource MutedIcon}"
+                                              Data="{StaticResource IconBell}"
+                                              WidthRequest="20" HeightRequest="20">
+                                            <Path.Triggers>
+                                                <DataTrigger TargetType="Path" Binding="{Binding IsTracking}" Value="True">
+                                                    <Setter Property="Fill" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                                </DataTrigger>
+                                            </Path.Triggers>
+                                        </Path>
+                                    </Border>
+                                </VerticalStackLayout>
+                            </Grid>
                         </Border>
 
                     </DataTemplate>

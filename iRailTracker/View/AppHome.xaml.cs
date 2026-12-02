@@ -9,7 +9,6 @@ public partial class AppHome : ContentPage
     private readonly AppHomeViewModel _viewModel;
     private bool _isErrorHandlerSubscribed;
     private bool _isScrollHandlerSubscribed;
-    private bool _isExitPromptVisible;
     private bool _favouriteLoaded;
     private bool _changelogChecked;
     public AppHome()
@@ -29,9 +28,63 @@ public partial class AppHome : ContentPage
         BindingContext = _viewModel;
     }
 
+    private CancellationTokenSource? _toastCts;
+    private DateTime _lastBackPress = DateTime.MinValue;
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(AppHomeViewModel.ShowSkeleton))
+            return;
+
+        if (_viewModel.ShowSkeleton)
+        {
+            // Gentle breathing pulse while placeholders are visible.
+            new Animation(v => SkeletonPanel.Opacity = 1 - 0.55 * Math.Sin(v * Math.PI), 0, 1)
+                .Commit(this, "skeletonPulse", 16, 1100, Easing.Linear, repeat: () => true);
+        }
+        else
+        {
+            this.AbortAnimation("skeletonPulse");
+            SkeletonPanel.Opacity = 1;
+        }
+    }
+
     private async void OnErrorOccurred(object? sender, string errorMessage)
     {
-        await DisplayAlertAsync("Error", errorMessage, "OK");
+        await ShowToastAsync(errorMessage);
+    }
+
+    /// <summary>Shows a transient, non-blocking message at the bottom of the page.</summary>
+    private async Task ShowToastAsync(string message)
+    {
+        _toastCts?.Cancel();
+        var cts = _toastCts = new CancellationTokenSource();
+
+        ToastLabel.Text = message;
+        ToastBorder.IsVisible = true;
+        SemanticScreenReader.Announce(message);
+
+        try
+        {
+            await ToastBorder.FadeToAsync(1, 180);
+            await Task.Delay(TimeSpan.FromSeconds(4.5), cts.Token);
+            await ToastBorder.FadeToAsync(0, 220);
+            ToastBorder.IsVisible = false;
+        }
+        catch (TaskCanceledException)
+        {
+            // A newer toast replaced this one.
+        }
+    }
+
+    private async void OnMoreTapped(object? sender, TappedEventArgs e)
+    {
+        var choice = await DisplayActionSheetAsync("iRailTracker", "Cancel", null, "What's new", "About");
+
+        if (choice == "About")
+            await Navigation.PushAsync(new AboutPage());
+        else if (choice == "What's new")
+            await Navigation.PushModalAsync(new NavigationPage(new ChangelogPage()));
     }
 
     protected override void OnAppearing()
@@ -60,7 +113,7 @@ public partial class AppHome : ContentPage
         if (!_favouriteLoaded)
         {
             _favouriteLoaded = true;
-            _ = _viewModel.LoadFavouriteStationAsync();
+            _ = LoadInitialStateAsync();
         }
 
         if (!_changelogChecked)
@@ -97,42 +150,42 @@ public partial class AppHome : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
-        if (_isExitPromptVisible)
-            return true;
-
-        _isExitPromptVisible = true;
-
-        Dispatcher.Dispatch(async () =>
+        // Press back twice quickly to leave the app, rather than interrupting with a dialog.
+        if (DateTime.UtcNow - _lastBackPress < TimeSpan.FromSeconds(2))
         {
             try
             {
-                var exit = await DisplayAlertAsync("Exit", "Do you want to exit the app?", "Exit", "Cancel");
-                if (exit)
-                {
-                    try
-                    {
-                        Application.Current?.Quit();
-                    }
-                    catch
-                    {
-#if ANDROID
-                        Platform.CurrentActivity?.FinishAffinity();
-#endif
-                    }
-                }
+                Application.Current?.Quit();
             }
-            finally
+            catch
             {
-                _isExitPromptVisible = false;
+#if ANDROID
+                Platform.CurrentActivity?.FinishAffinity();
+#endif
             }
-        });
 
+            return true;
+        }
+
+        _lastBackPress = DateTime.UtcNow;
+        _ = ShowToastAsync("Press back again to exit");
         return true;
     }
 
-    private async void OnAboutClicked(object? sender, EventArgs e)
+    private async Task LoadInitialStateAsync()
     {
-        await Navigation.PushAsync(new AboutPage());
+        try
+        {
+            await _viewModel.LoadFavouriteStationAsync();
+
+            // No favourite to open? Default to the station picker so the page is ready to use.
+            if (!_viewModel.IsLocateStationChecked && !_viewModel.IsFindNearbyStationChecked)
+                _viewModel.SelectModeCommand.Execute("pick");
+        }
+        catch (Exception ex)
+        {
+            await ShowToastAsync($"Couldn't load your favourite station: {ex.Message}");
+        }
     }
 
     private async void ShowChangelogIfNeeded()

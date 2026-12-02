@@ -3,22 +3,44 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="iRailTracker.View.StartPage">
 
-    <Grid>
-        <VerticalStackLayout
-            VerticalOptions="Center"
-            HorizontalOptions="Center"
-            Spacing="20">
+    <Grid Padding="32">
+        <VerticalStackLayout VerticalOptions="Center"
+                             HorizontalOptions="Center"
+                             MaximumWidthRequest="420"
+                             Spacing="16">
 
             <Image Source="logo.png"
-                   WidthRequest="200"
-                   HeightRequest="200" />
+                   WidthRequest="120"
+                   HeightRequest="120"
+                   SemanticProperties.Description="iRailTracker logo" />
 
-            <Label Text="Loading, please wait..."
-                   FontSize="16"
-                   HorizontalOptions="Center" />
+            <Label Text="iRailTracker"
+                   Style="{StaticResource TitleLabel}"
+                   FontSize="28"
+                   HorizontalTextAlignment="Center" />
 
-            <ActivityIndicator IsRunning="True"
-                               HorizontalOptions="Center" />
+            <!-- LOADING -->
+            <VerticalStackLayout x:Name="LoadingPanel" Spacing="14">
+                <ActivityIndicator IsRunning="True" HorizontalOptions="Center" />
+                <Label Text="Getting the latest station data…"
+                       Style="{StaticResource SecondaryLabel}"
+                       FontSize="14"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+
+            <!-- ERROR -->
+            <VerticalStackLayout x:Name="ErrorPanel" IsVisible="False" Spacing="16">
+                <Border StrokeThickness="0"
+                        StrokeShape="RoundRectangle 16"
+                        Padding="16"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource DelayedSoftLight}, Dark={StaticResource DelayedSoftDark}}">
+                    <Label x:Name="ErrorLabel"
+                           FontSize="14"
+                           HorizontalTextAlignment="Center"
+                           TextColor="{StaticResource DelayedColor}" />
+                </Border>
+                <Button Text="Try again" Clicked="OnRetryClicked" HorizontalOptions="Fill" />
+            </VerticalStackLayout>
 
         </VerticalStackLayout>
     </Grid>

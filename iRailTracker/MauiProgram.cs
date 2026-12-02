@@ -41,8 +41,24 @@ namespace iRailTracker
 
 #if DEBUG
     		builder.Logging.AddDebug();
+            AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+                System.Diagnostics.Debug.WriteLine($"[FirstChance] {e.Exception.GetType().FullName}: {e.Exception.Message}");
+#endif
+#if ANDROID
+            // The default Android switch track is almost invisible in the "off" state on our light/dark surfaces.
+            Microsoft.Maui.Handlers.SwitchHandler.Mapper.AppendToMapping("TrackContrast", (handler, view) =>
+            {
+                var dark = Application.Current?.RequestedTheme == AppTheme.Dark;
+                var off = Android.Graphics.Color.ParseColor(dark ? "#3B4A4E" : "#BFCDCE");
+                var on = Android.Graphics.Color.ParseColor(dark ? "#4FD3BD" : "#0F766E");
+
+                handler.PlatformView.TrackTintList = new Android.Content.Res.ColorStateList(
+                    new[] { new[] { Android.Resource.Attribute.StateChecked }, Array.Empty<int>() },
+                    new[] { (int)on, (int)off });
+            });
 #endif
             builder.Services.AddSingleton(typeof(DataService<>));
+            builder.Services.AddSingleton<StationService>();
             builder.Services.AddSingleton<ConfigLoader>();
             builder.Services.AddTransient<AppHomeViewModel>();
             builder.Services.AddSingleton<AppSettingsViewModel>();

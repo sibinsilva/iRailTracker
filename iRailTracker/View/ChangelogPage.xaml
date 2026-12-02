@@ -2,50 +2,40 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="iRailTracker.View.ChangelogPage"
+             NavigationPage.HasNavigationBar="False"
              Title="What's New">
 
-    <ScrollView>
-        <VerticalStackLayout Padding="24" Spacing="20"
-                             VerticalOptions="Start"
-                             HorizontalOptions="Center"
-                             MaximumWidthRequest="400">
+    <Grid RowDefinitions="*,Auto">
 
-            <!-- APP ICON -->
-            <Image Source="logo.png"
-                   WidthRequest="80"
-                   HeightRequest="80"
-                   HorizontalOptions="Center" />
+        <ScrollView>
+            <VerticalStackLayout Padding="24,16,24,16" Spacing="20"
+                                 HorizontalOptions="Center"
+                                 MaximumWidthRequest="460">
 
-            <!-- HEADING -->
-            <Label Text="What's New"
-                   FontSize="Title"
-                   FontAttributes="Bold"
-                   HorizontalTextAlignment="Center" />
+                <VerticalStackLayout Spacing="6">
+                    <Image Source="logo.png"
+                           WidthRequest="72"
+                           HeightRequest="72"
+                           HorizontalOptions="Center"
+                           SemanticProperties.Description="iRailTracker logo" />
+                    <Label Text="What's New"
+                           Style="{StaticResource TitleLabel}"
+                           FontSize="26"
+                           HorizontalTextAlignment="Center" />
+                    <Label x:Name="VersionLabel"
+                           Style="{StaticResource CaptionLabel}"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
 
-            <!-- VERSION -->
-            <Label x:Name="VersionLabel"
-                   FontSize="Small"
-                   TextColor="{StaticResource Gray300}"
-                   HorizontalTextAlignment="Center" />
+                <VerticalStackLayout x:Name="ChangelogEntries" Spacing="16" />
 
-            <!-- SEPARATOR -->
-            <BoxView HeightRequest="1"
-                     Color="{StaticResource Gray600}"
-                     Margin="0,4" />
+            </VerticalStackLayout>
+        </ScrollView>
 
-            <!-- CHANGELOG ENTRIES -->
-            <VerticalStackLayout x:Name="ChangelogEntries" Spacing="12" />
-
-            <!-- DISMISS BUTTON -->
-            <Button Text="Got it!"
-                    BackgroundColor="{StaticResource Primary}"
-                    TextColor="White"
-                    FontAttributes="Bold"
-                    CornerRadius="8"
-                    Margin="0,12,0,0"
-                    Clicked="OnDismissClicked"
-                    HorizontalOptions="Fill" />
-
-        </VerticalStackLayout>
-    </ScrollView>
+        <Button Grid.Row="1"
+                Text="Got it"
+                Margin="24,8,24,24"
+                Clicked="OnDismissClicked"
+                HorizontalOptions="Fill" />
+    </Grid>
 </ContentPage>

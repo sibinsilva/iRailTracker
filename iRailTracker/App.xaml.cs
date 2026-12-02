@@ -11,30 +11,69 @@ namespace iRailTracker
     {
         private readonly IConfiguration _config;
         private readonly ConfigLoader _configLoader;
+        private readonly DataService<Settings> _settings;
 
-        public App(IConfiguration config, ConfigLoader configLoader)
+        public App(IConfiguration config, ConfigLoader configLoader, DataService<Settings> settings)
         {
             InitializeComponent();
             _config = config;
             _configLoader = configLoader;
+            _settings = settings;
+
+            ApplyTheme(Preferences.Get(AppPreferences.ThemeMode, (int)AppTheme.Unspecified));
 
             LocalNotificationCenter.Current.NotificationActionTapped += OnNotificationActionTapped;
+        }
+
+        /// <summary>Applies the user's theme choice (0 = follow system, 1 = light, 2 = dark).</summary>
+        public static void ApplyTheme(int mode)
+        {
+            if (Current is null)
+                return;
+
+            Current.UserAppTheme = mode switch
+            {
+                (int)AppTheme.Light => AppTheme.Light,
+                (int)AppTheme.Dark => AppTheme.Dark,
+                _ => AppTheme.Unspecified
+            };
         }
 
         protected override Window CreateWindow(IActivationState? activationState)
         {
             var startPage = new StartPage();
-            _ = InitializeAsync();
+            _ = InitializeAsync(startPage);
             return new Window(startPage);
         }
 
-        private async Task InitializeAsync()
+        private async Task InitializeAsync(StartPage startPage)
         {
-            await _configLoader.LoadSettingsAsync(_config);
+            // Keep trying until we have stations (from the network or the offline cache); the user decides when to retry.
+            while (true)
+            {
+                startPage.ShowLoading();
+
+                string? error = null;
+                var loaded = await _configLoader.LoadSettingsAsync(_config, message => error = message);
+
+                if (loaded)
+                    break;
+
+                await startPage.WaitForRetryAsync(error ?? "Something went wrong while starting the app.");
+            }
 
             if (Windows.Count > 0)
             {
                 Windows[0].Page = new NavigationPage(new AppHome());
+            }
+
+            try
+            {
+                await JourneyTrackingService.Instance.RestoreAsync(_settings.Data);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Restoring tracked journeys failed: {ex.Message}");
             }
 
             var launchDetails = LocalNotificationCenter.LaunchNotificationDetails;

@@ -8,111 +8,184 @@
 
     <ContentPage.Resources>
         <ResourceDictionary>
-            <converters:InverseBoolConverter x:Key="InverseBoolConverter" />
+            <converters:BoolToOpacityConverter x:Key="EnabledOpacityConverter" />
+
+            <!-- Reusable template for the "chip" option rows -->
+            <DataTemplate x:Key="OptionChipTemplate">
+                <Border Style="{StaticResource Chip}" VerticalOptions="Center">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroupList><VisualStateGroup Name="CommonStates">
+                            <VisualState Name="Normal" />
+                            <VisualState Name="Selected">
+                                <VisualState.Setters>
+                                    <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource PrimarySoftLight}, Dark={StaticResource PrimarySoftDark}}" />
+                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup></VisualStateGroupList>
+                    </VisualStateManager.VisualStateGroups>
+                    <Label Text="{Binding Display}"
+                           Style="{StaticResource ChipLabel}">
+                    </Label>
+                </Border>
+            </DataTemplate>
         </ResourceDictionary>
     </ContentPage.Resources>
-    
+
     <ScrollView>
-        <VerticalStackLayout Padding="20" Spacing="24">
+        <VerticalStackLayout Padding="16,8,16,32" Spacing="20">
 
-            <!-- AUTO REFRESH TOGGLE -->
-            <Label Text="Auto Refresh"
-                   FontAttributes="Bold"
-                   FontSize="16" />
-
-            <HorizontalStackLayout Spacing="20">
-
-                <RadioButton Content="On"
-             GroupName="AutoRefreshGroup"
-             IsChecked="{Binding IsAutoRefreshEnabled}" />
-
-                <RadioButton Content="Off"
-             GroupName="AutoRefreshGroup"
-             IsChecked="{Binding IsAutoRefreshEnabled, Converter={StaticResource InverseBoolConverter}}" />
-
-            </HorizontalStackLayout>
-
-            <!-- TIMER SECTION -->
-            <Label Text="Auto Refresh Interval"
-                   FontAttributes="Bold"
-                   FontSize="16" />
-
-            <Picker Title="Select interval"
-                    ItemsSource="{Binding RefreshIntervals}"
-                    ItemDisplayBinding="{Binding Display}"
-                    SelectedItem="{Binding SelectedRefreshInterval}" 
-                    IsEnabled="{Binding IsAutoRefreshEnabled}"/>
-
-                    <!-- FAVOURITE STATIONS -->
-            <Label Text="Favourite Stations"
-                   FontAttributes="Bold"
-                   FontSize="16" />
-
-            <Label Text="Add favourite stations for quick access and delay alerts. The first one auto-loads on startup."
-                   FontSize="13"
-                   Opacity="0.7" />
-
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <Picker Title="Select a station to add"
-                        ItemsSource="{Binding StationNames}"
-                        SelectedIndex="{Binding SelectedStationToAddIndex, Mode=TwoWay}"
-                        FontSize="15"
-                        Grid.Column="0" />
-
-                <Button Text="Add"
-                        Command="{Binding AddFavouriteCommand}"
-                        FontSize="14"
-                        Padding="12,8"
-                        Grid.Column="1"
-                        VerticalOptions="Center" />
-            </Grid>
-
-            <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding FavouriteStations}">
-                <BindableLayout.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <Label Text="{Binding .}"
-                                   FontSize="15"
-                                   VerticalOptions="Center"
-                                   Grid.Column="0" />
-
-                            <Button Text="Remove"
-                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:AppSettingsViewModel}}, Path=RemoveFavouriteCommand}"
-                                    CommandParameter="{Binding .}"
-                                    FontSize="13"
-                                    Padding="10,6"
-                                    Grid.Column="1" />
-                        </Grid>
-                    </DataTemplate>
-                </BindableLayout.ItemTemplate>
+            <!-- APPEARANCE -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Appearance" Style="{StaticResource SectionLabel}" Margin="4,0" />
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Theme" FontFamily="OpenSansSemibold" FontSize="16" />
+                        <CollectionView ItemsSource="{Binding ThemeOptions}"
+                                        SelectionMode="Single"
+                                        SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                                        ItemTemplate="{StaticResource OptionChipTemplate}"
+                                        HeightRequest="44">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                            </CollectionView.ItemsLayout>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </Border>
             </VerticalStackLayout>
 
-            <!-- DELAY NOTIFICATIONS -->
-            <Label Text="Delay Notifications"
-                   FontAttributes="Bold"
-                   FontSize="16" />
+            <!-- AUTO REFRESH -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Live updates" Style="{StaticResource SectionLabel}" Margin="4,0" />
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="Auto refresh" FontFamily="OpenSansSemibold" FontSize="16" />
+                                <Label Text="Keep departures up to date while the app is open."
+                                       Style="{StaticResource SecondaryLabel}" />
+                            </VerticalStackLayout>
+                            <Switch Grid.Column="1"
+                                    IsToggled="{Binding IsAutoRefreshEnabled}"
+                                    VerticalOptions="Center"
+                                    SemanticProperties.Description="Auto refresh" />
+                        </Grid>
 
-            <Label Text="Get notified when a journey you're tracking (tap the bell on a journey card) is delayed past the threshold below."
-                   FontSize="13"
-                   Opacity="0.7" />
+                        <BoxView HeightRequest="1" Color="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
 
-            <HorizontalStackLayout Spacing="20">
+                        <Label Text="Refresh every" Style="{StaticResource SecondaryLabel}" />
+                        <CollectionView ItemsSource="{Binding RefreshIntervals}"
+                                        SelectionMode="Single"
+                                        SelectedItem="{Binding SelectedRefreshInterval, Mode=TwoWay}"
+                                        ItemTemplate="{StaticResource OptionChipTemplate}"
+                                        IsEnabled="{Binding IsAutoRefreshEnabled}"
+                                        Opacity="{Binding IsAutoRefreshEnabled, Converter={StaticResource EnabledOpacityConverter}}"
+                                        HeightRequest="44">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                            </CollectionView.ItemsLayout>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
 
-                <RadioButton Content="On"
-             GroupName="DelayNotificationsGroup"
-             IsChecked="{Binding IsDelayNotificationsEnabled}" />
+            <!-- FAVOURITES -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Favourite stations" Style="{StaticResource SectionLabel}" Margin="4,0" />
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Star your regular stations for one-tap access. The first one opens automatically on launch."
+                               Style="{StaticResource SecondaryLabel}" />
 
-                <RadioButton Content="Off"
-             GroupName="DelayNotificationsGroup"
-             IsChecked="{Binding IsDelayNotificationsEnabled, Converter={StaticResource InverseBoolConverter}}" />
+                        <VerticalStackLayout Spacing="0" BindableLayout.ItemsSource="{Binding FavouriteStations}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" MinimumHeightRequest="48">
+                                        <Path Style="{StaticResource Icon}"
+                                              Data="{StaticResource IconStar}"
+                                              WidthRequest="18" HeightRequest="18"
+                                              Fill="#F59E0B" />
+                                        <Label Grid.Column="1"
+                                               Text="{Binding .}"
+                                               FontSize="15"
+                                               VerticalOptions="Center"
+                                               LineBreakMode="TailTruncation" />
+                                        <Border Grid.Column="2"
+                                                Style="{StaticResource SegmentTab}"
+                                                StrokeShape="RoundRectangle 20"
+                                                Padding="0"
+                                                WidthRequest="40"
+                                                HeightRequest="40"
+                                                SemanticProperties.Description="{Binding ., StringFormat='Remove {0} from favourites'}">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:AppSettingsViewModel}}, Path=RemoveFavouriteCommand}"
+                                                    CommandParameter="{Binding .}" />
+                                            </Border.GestureRecognizers>
+                                            <Path Style="{StaticResource MutedIcon}"
+                                                  Data="{StaticResource IconClose}"
+                                                  WidthRequest="18" HeightRequest="18" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
 
-            </HorizontalStackLayout>
+                        <Button Text="Add a favourite station"
+                                Style="{StaticResource TonalButton}"
+                                Clicked="OnAddFavouriteClicked" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
 
-            <Picker Title="Select delay threshold"
-                    ItemsSource="{Binding DelayThresholds}"
-                    ItemDisplayBinding="{Binding Display}"
-                    SelectedItem="{Binding SelectedDelayThreshold}"
-                    IsEnabled="{Binding IsDelayNotificationsEnabled}" />
+            <!-- NOTIFICATIONS -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="Notifications" Style="{StaticResource SectionLabel}" Margin="4,0" />
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="Delay alerts" FontFamily="OpenSansSemibold" FontSize="16" />
+                                <Label Text="Get notified when a journey you're tracking (tap the bell on a card) runs late."
+                                       Style="{StaticResource SecondaryLabel}" />
+                            </VerticalStackLayout>
+                            <Switch Grid.Column="1"
+                                    IsToggled="{Binding IsDelayNotificationsEnabled}"
+                                    VerticalOptions="Center"
+                                    SemanticProperties.Description="Delay alerts" />
+                        </Grid>
+
+                        <BoxView HeightRequest="1" Color="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="Arrival alert" FontFamily="OpenSansSemibold" FontSize="16" />
+                                <Label Text="Heads-up when your tracked train is one stop from its destination."
+                                       Style="{StaticResource SecondaryLabel}" />
+                            </VerticalStackLayout>
+                            <Switch Grid.Column="1"
+                                    IsToggled="{Binding IsArrivalAlertsEnabled}"
+                                    VerticalOptions="Center"
+                                    SemanticProperties.Description="Arrival alert" />
+                        </Grid>
+
+                        <BoxView HeightRequest="1" Color="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
+
+                        <Label Text="Alert me when delayed by" Style="{StaticResource SecondaryLabel}" />
+                        <CollectionView ItemsSource="{Binding DelayThresholds}"
+                                        SelectionMode="Single"
+                                        SelectedItem="{Binding SelectedDelayThreshold, Mode=TwoWay}"
+                                        ItemTemplate="{StaticResource OptionChipTemplate}"
+                                        IsEnabled="{Binding IsDelayNotificationsEnabled}"
+                                        Opacity="{Binding IsDelayNotificationsEnabled, Converter={StaticResource EnabledOpacityConverter}}"
+                                        HeightRequest="44">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Horizontal" ItemSpacing="8" />
+                            </CollectionView.ItemsLayout>
+                        </CollectionView>
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
 
         </VerticalStackLayout>
     </ScrollView>

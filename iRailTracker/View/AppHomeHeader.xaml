@@ -5,104 +5,171 @@
              xmlns:vm="clr-namespace:iRailTracker.ViewModel"
              xmlns:strings="clr-namespace:iRailTracker.Resources.Strings">
 
-    <Border
-        StrokeShape="RoundRectangle 16"
-        BackgroundColor="{AppThemeBinding Light={StaticResource CardBackgroundLight}, Dark={StaticResource CardBackgroundDark}}"
-        Padding="16"
-        Margin="12">
+    <VerticalStackLayout Spacing="12" Padding="16,4,16,8">
 
-        <Border.Shadow>
-            <Shadow Radius="12"
-                    Opacity="0.25"
-                    Offset="0,4" />
-        </Border.Shadow>
+        <!-- MODE SWITCH (segmented control) -->
+        <Border Padding="4"
+                StrokeThickness="0"
+                StrokeShape="RoundRectangle 16"
+                BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceRaisedLight}, Dark={StaticResource SurfaceRaisedDark}}">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
 
-        <VerticalStackLayout Spacing="16">
+                <Border Grid.Column="0"
+                        Style="{StaticResource SegmentTab}"
+                        SemanticProperties.Description="Pick a train station from the list">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectModeCommand}" CommandParameter="pick" />
+                    </Border.GestureRecognizers>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsLocateStationChecked}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
+                        <Path Style="{StaticResource SegmentIcon}" Data="{StaticResource IconTrain}">
+                            <Path.Triggers>
+                                <DataTrigger TargetType="Path" Binding="{Binding IsLocateStationChecked}" Value="True">
+                                    <Setter Property="Fill" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                </DataTrigger>
+                            </Path.Triggers>
+                        </Path>
+                        <Label Text="{x:Static strings:AppStrings.PickTrainStation}" Style="{StaticResource SegmentLabel}">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsLocateStationChecked}" Value="True">
+                                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </HorizontalStackLayout>
+                </Border>
 
-            <!-- HEADER -->
-            <Label Text="{x:Static strings:AppStrings.HeaderChooseOption}"
-                   FontSize="18"
-                   FontAttributes="Bold"
-                   HorizontalOptions="Start" />
-
-            <!-- RADIO OPTIONS -->
-            <Grid ColumnDefinitions="*,*"
-                  ColumnSpacing="12"
-                  HorizontalOptions="Fill">
-
-                <RadioButton x:Name="Find_Station"
-                             Grid.Column="0"
-                             Content="{x:Static strings:AppStrings.LocateNearbyStation}"
-                             FontSize="14"
-                             IsChecked="{Binding IsFindNearbyStationChecked}"
-                             HorizontalOptions="Start" />
-
-                <RadioButton x:Name="Search_Station"
-                             Grid.Column="1"
-                             Content="{x:Static strings:AppStrings.PickTrainStation}"
-                             FontSize="14"
-                             IsChecked="{Binding IsLocateStationChecked}"
-                             HorizontalOptions="Start" />
-
+                <Border Grid.Column="1"
+                        Style="{StaticResource SegmentTab}"
+                        SemanticProperties.Description="Find stations near my location">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding SelectModeCommand}" CommandParameter="nearby" />
+                    </Border.GestureRecognizers>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsFindNearbyStationChecked}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceLight}, Dark={StaticResource SurfaceDark}}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
+                        <Path Style="{StaticResource SegmentIcon}" Data="{StaticResource IconLocation}">
+                            <Path.Triggers>
+                                <DataTrigger TargetType="Path" Binding="{Binding IsFindNearbyStationChecked}" Value="True">
+                                    <Setter Property="Fill" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+                                </DataTrigger>
+                            </Path.Triggers>
+                        </Path>
+                        <Label Text="Near me" Style="{StaticResource SegmentLabel}">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsFindNearbyStationChecked}" Value="True">
+                                    <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource TextPrimaryLight}, Dark={StaticResource TextPrimaryDark}}" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                        </Label>
+                    </HorizontalStackLayout>
+                </Border>
             </Grid>
+        </Border>
 
-            <!-- DIVIDER -->
-            <BoxView HeightRequest="1"
-                     Color="{AppThemeBinding Light={StaticResource Gray200}, Dark={StaticResource Gray600}}"
-                     HorizontalOptions="Fill" />
+        <!-- NEARBY: ask for location -->
+        <Button Text="{x:Static strings:AppStrings.SearchStations}"
+                Command="{Binding SearchCommand}"
+                IsVisible="{Binding HideSearchButton}"
+                HorizontalOptions="Fill" />
 
-            <!-- PICKER + SEARCH -->
-            <Grid ColumnDefinitions="*,Auto"
-                  ColumnSpacing="12">
+        <!-- STATION FIELD + FAVOURITE TOGGLE -->
+        <Grid ColumnDefinitions="*,Auto"
+              ColumnSpacing="10"
+              IsVisible="{Binding IsStationListLoaded}">
 
-                <Picker x:Name="stationPicker"
-                        Title="{x:Static strings:AppStrings.SelectStationTitle}"
-                        ItemsSource="{Binding StationOptions}"
-                        SelectedItem="{Binding SelectedStation, Mode=TwoWay}"
-                        IsVisible="{Binding IsStationListLoaded}"
-                        IsEnabled="{Binding IsStationListLoaded}"
-                        FontSize="15"
-                        HorizontalOptions="Fill"
-                        VerticalOptions="Center"
-                        Grid.Column="0"/>
+            <Border Grid.Column="0"
+                    Style="{StaticResource Card}"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="16,0"
+                    HeightRequest="56"
+                    SemanticProperties.Description="Choose a station"
+                    SemanticProperties.Hint="Opens a searchable list of stations">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnStationFieldTapped" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" VerticalOptions="Center">
+                    <Path Style="{StaticResource PrimaryIcon}" Data="{StaticResource IconSearch}" />
+                    <Label Grid.Column="1"
+                           Text="{Binding SelectedStationDisplay}"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="16"
+                           LineBreakMode="TailTruncation"
+                           VerticalOptions="Center" />
+                    <Path Grid.Column="2"
+                          Style="{StaticResource MutedIcon}"
+                          Data="{StaticResource IconChevronDown}"
+                          WidthRequest="20" HeightRequest="20" />
+                </Grid>
+            </Border>
 
-                <Button Text="{Binding ButtonText}"
-                        Command="{Binding SearchServiceCommand}"
-                        IsVisible="{Binding IsStationListLoaded}"
-                        FontSize="15"
-                        Padding="16,10"
-                        VerticalOptions="Center"
-                        Grid.Column="1"/>
-            </Grid>
+            <Border Grid.Column="1"
+                    Style="{StaticResource Card}"
+                    StrokeShape="RoundRectangle 16"
+                    Padding="0"
+                    WidthRequest="56"
+                    HeightRequest="56"
+                    IsVisible="{Binding HasSelectedStation}"
+                    SemanticProperties.Description="Toggle favourite station">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Command="{Binding ToggleFavouriteCommand}" />
+                </Border.GestureRecognizers>
+                <Path Style="{StaticResource MutedIcon}" Data="{StaticResource IconStar}">
+                    <Path.Triggers>
+                        <DataTrigger TargetType="Path" Binding="{Binding IsSelectedStationFavourite}" Value="True">
+                            <Setter Property="Fill" Value="#F59E0B" />
+                        </DataTrigger>
+                    </Path.Triggers>
+                </Path>
+            </Border>
+        </Grid>
 
-            <!-- SEARCH BUTTON / LOADER / REFRESH INFO -->
-            <VerticalStackLayout Spacing="8"
-                                 HorizontalOptions="Center">
-
-                <Button Text="{x:Static strings:AppStrings.SearchStations}"
-                        CornerRadius="12"
-                        Padding="24,12"
-                        IsVisible="{Binding HideSearchButton}"
-                        Command="{Binding SearchCommand}"
-                        HorizontalOptions="Center" />
-
+        <!-- STATUS ROW -->
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="2" IsVisible="{Binding EnableListView}" ColumnSpacing="8">
+            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
                 <ActivityIndicator IsRunning="{Binding IsBusy}"
                                    IsVisible="{Binding IsBusy}"
-                                   HorizontalOptions="Center"/>
-
+                                   WidthRequest="16" HeightRequest="16"
+                                   VerticalOptions="Center" />
                 <Label Text="{Binding RefreshTime}"
-                       IsVisible="{Binding EnableListView}"
+                       Style="{StaticResource CaptionLabel}"
+                       VerticalOptions="Center" />
+            </HorizontalStackLayout>
+            <Label Grid.Row="1"
+                   Grid.ColumnSpan="2"
+                   Text="Showing trains due in the next 90 minutes"
+                   Style="{StaticResource CaptionLabel}"
+                   FontFamily="OpenSansSemibold" />
+            <Label Grid.Column="1"
+                   Text="{Binding RefreshStatusText}"
+                   Style="{StaticResource CaptionLabel}"
+                   VerticalOptions="Center" />
+        </Grid>
+
+        <!-- STALE DATA BANNER -->
+        <Border IsVisible="{Binding IsDataStale}"
+                StrokeThickness="0"
+                StrokeShape="RoundRectangle 12"
+                Padding="12,8"
+                BackgroundColor="{AppThemeBinding Light={StaticResource DelayedSoftLight}, Dark={StaticResource DelayedSoftDark}}">
+            <HorizontalStackLayout Spacing="8">
+                <Path Style="{StaticResource Icon}"
+                      Data="{StaticResource IconWarning}"
+                      WidthRequest="18" HeightRequest="18"
+                      Fill="{StaticResource DelayedColor}" />
+                <Label Text="Couldn't refresh - showing the last update"
                        FontSize="13"
-                       HorizontalOptions="Center"/>
+                       VerticalOptions="Center"
+                       TextColor="{StaticResource DelayedColor}" />
+            </HorizontalStackLayout>
+        </Border>
 
-                <Label Text="{Binding RefreshStatusText}"
-                       FontSize="11"
-                       Opacity="0.6"
-                       HorizontalOptions="Center"
-                       IsVisible="{Binding EnableListView}" />
-            </VerticalStackLayout>
-
-        </VerticalStackLayout>
-    </Border>
-
+    </VerticalStackLayout>
 </ContentView>

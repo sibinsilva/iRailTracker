@@ -16,6 +16,7 @@ public partial class TrainLiveStatusPage : ContentPage
     private readonly IReadOnlyList<Station> _stations;
     private IDispatcherTimer? _blinkTimer;
     private MemoryLayer? _currentStationLayer;
+    private bool _mapBuilt;
 
     public TrainLiveStatusPage(TrainJourney journey, IReadOnlyList<Station> stations)
     {
@@ -31,16 +32,30 @@ public partial class TrainLiveStatusPage : ContentPage
         if (BindingContext is not TrainJourney journey)
             return;
 
-        var map = TrainMapControl.Map;
-        map.Layers.Add(OpenStreetMap.CreateTileLayer());
-
+        TrainMapControl.Info -= OnMapInfo;
         TrainMapControl.Info += OnMapInfo;
+
+        OfflineBanner.IsVisible = Connectivity.Current.NetworkAccess != NetworkAccess.Internet;
+
+        // The map is only built once; returning to the page just resumes the blinking marker.
+        if (_mapBuilt)
+        {
+            StartBlinking();
+            return;
+        }
+        _mapBuilt = true;
+
+        var map = TrainMapControl.Map;
+        // OpenStreetMap's tile servers reject anonymous clients (HTTP 403); the policy requires an identifying User-Agent.
+        map.Layers.Add(OpenStreetMap.CreateTileLayer($"iRailTracker/{AppInfo.VersionString} (+https://github.com/sibinsilva/iRailTracker)"));
 
         var allPoints = new List<MPoint>();
         var movements = await FetchMovementsAsync(journey.TrainCode);
 
         if (movements.Count > 0)
         {
+            ShowProgress(movements);
+
             foreach (var movement in movements.OrderBy(m => m.LocationOrder))
             {
                 var station = FindStation(movement.LocationCode);
@@ -139,6 +154,30 @@ public partial class TrainLiveStatusPage : ContentPage
         PinInfoOverlay.IsVisible = true;
     }
 
+    /// <summary>Shows "Stop 5 of 12 - Next: Dalkey" and a progress bar from the train's movement list.</summary>
+    private void ShowProgress(List<TrainMovement> movements)
+    {
+        var stops = movements
+            .Where(m => !string.IsNullOrWhiteSpace(m.LocationFullName))
+            .OrderBy(m => m.LocationOrder)
+            .ToList();
+
+        if (stops.Count < 2)
+            return;
+
+        var now = DateTime.Now;
+        var current = TrainMovementAnalysis.DetermineCurrentStop(stops, now);
+        var next = TrainMovementAnalysis.DetermineNextStop(stops, now);
+        var index = current is null ? 0 : stops.IndexOf(current);
+
+        ProgressLabel.Text = next is null
+            ? $"Journey complete - {stops[^1].LocationFullName}"
+            : $"Stop {index + 1} of {stops.Count} - Next: {next.LocationFullName}";
+        JourneyProgress.Progress = next is null ? 1 : (double)(index + 1) / stops.Count;
+        ProgressLabel.IsVisible = true;
+        JourneyProgress.IsVisible = true;
+    }
+
     private static string FormatArrivalDeparture(string? arrival, string? departure)
     {
         bool hasArr = !string.IsNullOrWhiteSpace(arrival);
@@ -161,7 +200,7 @@ public partial class TrainLiveStatusPage : ContentPage
             if (settingsService?.Data is null)
                 return [];
 
-            var stationService = new StationService();
+            var stationService = MauiProgram.Current?.GetService<StationService>() ?? new StationService();
             return await stationService.GetTrainMovementsAsync(
                 settingsService.Data, trainCode, _ => { });
         }
@@ -246,6 +285,9 @@ public partial class TrainLiveStatusPage : ContentPage
     {
         _blinkTimer?.Stop();
         _blinkTimer = null;
+
+        if (_currentStationLayer is not null)
+            _currentStationLayer.Enabled = true;
     }
 
     private static bool IsCurrentStation(string movementStationName, string lastLocation)

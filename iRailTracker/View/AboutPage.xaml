@@ -5,75 +5,58 @@
              Title="About">
 
     <ScrollView>
-        <VerticalStackLayout Padding="24" Spacing="20"
-                             VerticalOptions="Center"
+        <VerticalStackLayout Padding="24,16,24,32" Spacing="20"
                              HorizontalOptions="Center"
-                             MaximumWidthRequest="400">
+                             MaximumWidthRequest="460">
 
-            <!-- APP ICON -->
-            <Image Source="logo.png"
-                   WidthRequest="120"
-                   HeightRequest="120"
-                   HorizontalOptions="Center" />
+            <VerticalStackLayout Spacing="8" Margin="0,8,0,0">
+                <Image Source="logo.png"
+                       WidthRequest="112"
+                       HeightRequest="112"
+                       HorizontalOptions="Center"
+                       SemanticProperties.Description="iRailTracker logo" />
+                <Label Text="iRailTracker"
+                       Style="{StaticResource TitleLabel}"
+                       FontSize="26"
+                       HorizontalTextAlignment="Center" />
+                <Label x:Name="VersionLabel"
+                       Style="{StaticResource CaptionLabel}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
 
-            <!-- APP NAME -->
-            <Label Text="iRailTracker"
-                   FontSize="Title"
-                   FontAttributes="Bold"
-                   HorizontalTextAlignment="Center" />
-
-            <!-- VERSION -->
-            <Label x:Name="VersionLabel"
-                   FontSize="Small"
-                   TextColor="{StaticResource Gray300}"
-                   HorizontalTextAlignment="Center" />
-
-            <!-- DESCRIPTION -->
             <Label Text="Track live Irish Rail train services, view real-time station data, and follow your journey on an interactive map."
-                   FontSize="Body"
+                   Style="{StaticResource SecondaryLabel}"
+                   FontSize="15"
                    HorizontalTextAlignment="Center"
                    LineBreakMode="WordWrap" />
 
-            <!-- SEPARATOR -->
-            <BoxView HeightRequest="1"
-                     Color="{StaticResource Gray600}"
-                     Margin="0,4" />
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="16">
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="Developer" Style="{StaticResource SectionLabel}" />
+                        <Label Text="Sibin Silvester" FontFamily="OpenSansSemibold" FontSize="16" />
+                    </VerticalStackLayout>
 
-            <!-- DEVELOPER -->
-            <VerticalStackLayout Spacing="4">
-                <Label Text="Developer"
-                       FontSize="Small"
-                       TextColor="{StaticResource Gray300}"
-                       HorizontalTextAlignment="Center" />
-                <Label Text="Sibin Silvester"
-                       FontSize="Body"
-                       FontAttributes="Bold"
-                       HorizontalTextAlignment="Center" />
-            </VerticalStackLayout>
+                    <BoxView HeightRequest="1" Color="{AppThemeBinding Light={StaticResource OutlineLight}, Dark={StaticResource OutlineDark}}" />
 
-            <!-- SOURCE CODE LINK -->
-            <VerticalStackLayout Spacing="4">
-                <Label Text="Source Code"
-                       FontSize="Small"
-                       TextColor="{StaticResource Gray300}"
-                       HorizontalTextAlignment="Center" />
-                <Label Text="github.com/sibinsilva/iRailTracker"
-                       FontSize="Body"
-                       TextColor="{StaticResource PrimaryDark}"
-                       TextDecorations="Underline"
-                       HorizontalTextAlignment="Center">
-                    <Label.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnGitHubLinkTapped" />
-                    </Label.GestureRecognizers>
-                </Label>
-            </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="Source code" Style="{StaticResource SectionLabel}" />
+                        <Label Text="github.com/sibinsilva/iRailTracker"
+                               FontSize="15"
+                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}"
+                               TextDecorations="Underline"
+                               SemanticProperties.Description="Open the source code on GitHub">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnGitHubLinkTapped" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
 
-            <!-- POWERED BY -->
             <Label Text="Powered by the Irish Rail Realtime API"
-                   FontSize="Caption"
-                   TextColor="{StaticResource Gray400}"
-                   HorizontalTextAlignment="Center"
-                   Margin="0,12,0,0" />
+                   Style="{StaticResource CaptionLabel}"
+                   HorizontalTextAlignment="Center" />
 
         </VerticalStackLayout>
     </ScrollView>

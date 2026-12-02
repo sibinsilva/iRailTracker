@@ -12,6 +12,7 @@ namespace iRailTracker.Service
             _instance ??= new DelayNotificationService();
 
         private readonly Dictionary<string, int> _lastNotifiedDelay = new();
+        private readonly object _sync = new();
         private int _nextNotificationId = 1000;
 
         public DelayNotificationService() { }
@@ -31,27 +32,31 @@ namespace iRailTracker.Service
         /// </summary>
         public TrainDelayInfo? GetDelayToNotify(TrainDelayInfo delay, int thresholdMinutes)
         {
-            if (delay.LateMinutes < thresholdMinutes)
+            // Several tracked journeys poll on different threads, so guard the shared dictionary.
+            lock (_sync)
             {
-                _lastNotifiedDelay.Remove(delay.TrainCode);
-                return null;
-            }
+                if (delay.LateMinutes < thresholdMinutes)
+                {
+                    _lastNotifiedDelay.Remove(delay.TrainCode);
+                    return null;
+                }
 
-            if (_lastNotifiedDelay.TryGetValue(delay.TrainCode, out var previouslyNotifiedDelay) &&
-                delay.LateMinutes <= previouslyNotifiedDelay)
-            {
-                return null;
-            }
+                if (_lastNotifiedDelay.TryGetValue(delay.TrainCode, out var previouslyNotifiedDelay) &&
+                    delay.LateMinutes <= previouslyNotifiedDelay)
+                {
+                    return null;
+                }
 
-            _lastNotifiedDelay[delay.TrainCode] = delay.LateMinutes;
-            return delay;
+                _lastNotifiedDelay[delay.TrainCode] = delay.LateMinutes;
+                return delay;
+            }
         }
 
         private async Task ShowNotification(TrainDelayInfo delay)
         {
             var notification = new NotificationRequest
             {
-                NotificationId = _nextNotificationId++,
+                NotificationId = Interlocked.Increment(ref _nextNotificationId),
                 Title = $"{delay.TrainCode} delayed by {delay.LateMinutes} min",
                 Description = $"{delay.Origin} to {delay.Destination}",
                 ReturningData = delay.TrainCode

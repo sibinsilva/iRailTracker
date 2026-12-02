@@ -127,4 +127,37 @@ public class StationServiceTests
         Assert.Equal("Bray", stop.LocationFullName);
         Assert.Equal("O", stop.LocationType);
     }
+
+    [Fact]
+    public async Task GetTrainMovementsOrThrowAsync_NetworkFailure_Throws()
+    {
+        var (service, _) = Create(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
+
+        await Assert.ThrowsAsync<ServiceException>(() =>
+            service.GetTrainMovementsOrThrowAsync(TestSettings(), "E913", null));
+    }
+
+    [Fact]
+    public async Task GetTrainMovementsOrThrowAsync_ValidEmptyAnswer_ReturnsEmptyList()
+    {
+        const string xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ArrayOfObjTrainMovements xmlns="http://api.irishrail.ie/realtime/" />
+            """;
+        var (service, _) = Create(_ => Ok(xml));
+
+        var result = await service.GetTrainMovementsOrThrowAsync(TestSettings(), "E913", null);
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task GetTrainMovementsAsync_UsesTheServiceDateWhenGiven()
+    {
+        var (service, handler) = Create(_ => Ok("<ArrayOfObjTrainMovements xmlns=\"http://api.irishrail.ie/realtime/\" />"));
+
+        await service.GetTrainMovementsAsync(TestSettings(), "E913", null, "01 Dec 2026");
+
+        Assert.Contains("TrainDate=01%20Dec%202026", handler.Requests.Single().AbsoluteUri);
+    }
 }

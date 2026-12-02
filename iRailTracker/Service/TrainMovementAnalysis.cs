@@ -62,6 +62,10 @@ namespace iRailTracker.Service
                 if (string.IsNullOrWhiteSpace(movement.LocationFullName))
                     continue;
 
+                // "T" rows are track timing points (e.g. HK157, "Inchicore Advance Starter"), not passenger stops.
+                if (movement.LocationType == "T")
+                    continue;
+
                 if (requireCode && string.IsNullOrWhiteSpace(movement.LocationCode))
                     continue;
 

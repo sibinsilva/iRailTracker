@@ -24,10 +24,12 @@ namespace iRailTracker.Service
             public required string Origin { get; init; }
             public required string Destination { get; init; }
             public required int NotificationId { get; init; }
+            public string? TrainDate { get; init; }
+            public int EmptyPolls { get; set; }
             public CancellationTokenSource Cts { get; } = new();
         }
 
-        private sealed record PersistedJourney(string TrainCode, string Origin, string Destination);
+        private sealed record PersistedJourney(string TrainCode, string Origin, string Destination, string? TrainDate = null);
 
         private readonly ConcurrentDictionary<string, TrackedJourney> _tracked = new();
         private readonly ConcurrentDictionary<string, (DateTime FetchedAt, List<StationData> Board)> _boardCache = new();
@@ -53,10 +55,10 @@ namespace iRailTracker.Service
 
         public async Task StartTracking(TrainJourney journey, Settings settings)
         {
-            await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings);
+            await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings, journey.TrainDate);
         }
 
-        public async Task StartTracking(string trainCode, string origin, string destination, Settings settings)
+        public async Task StartTracking(string trainCode, string origin, string destination, Settings settings, string? trainDate = null)
         {
             TrackedJourney tracked;
 
@@ -71,6 +73,7 @@ namespace iRailTracker.Service
                     TrainCode = trainCode,
                     Origin = origin,
                     Destination = destination,
+                    TrainDate = trainDate,
                     NotificationId = Interlocked.Increment(ref _nextNotificationId)
                 };
                 _tracked[trainCode] = tracked;
@@ -150,13 +153,24 @@ namespace iRailTracker.Service
             }
 
             foreach (var journey in saved ?? [])
-                await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings);
+            {
+                // A journey from an earlier day can only be finished; don't resurrect it.
+                if (DateTime.TryParseExact(journey.TrainDate, "dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out var serviceDate) &&
+                    serviceDate.Date < DateTime.Today.AddDays(-1))
+                {
+                    continue;
+                }
+
+                await StartTracking(journey.TrainCode, journey.Origin, journey.Destination, settings, journey.TrainDate);
+            }
+
         }
 
         private void Persist()
         {
             var snapshot = _tracked.Values
-                .Select(t => new PersistedJourney(t.TrainCode, t.Origin, t.Destination))
+                .Select(t => new PersistedJourney(t.TrainCode, t.Origin, t.Destination, t.TrainDate))
                 .ToList();
 
             if (snapshot.Count == 0)
@@ -210,11 +224,19 @@ namespace iRailTracker.Service
             if (tracked.Cts.IsCancellationRequested)
                 return;
 
-            var movements = await _stationService.GetTrainMovementsAsync(settings, tracked.TrainCode, _ => { });
+            // Network/parse failures throw (the poll loop backs off and retries). An empty list means the server
+            // answered but has no movements for this train - it has finished, or never existed for that date.
+            var movements = await _stationService.GetTrainMovementsOrThrowAsync(settings, tracked.TrainCode, _ => { }, tracked.TrainDate);
 
-            // The movements call swallows errors; an empty list for a running train means we have no data this tick.
             if (movements.Count == 0)
-                throw new ServiceException("No movement data available.");
+            {
+                if (++tracked.EmptyPolls >= 3)
+                    await StopTracking(tracked.TrainCode);
+
+                return;
+            }
+
+            tracked.EmptyPolls = 0;
 
             if (tracked.Cts.IsCancellationRequested)
                 return;

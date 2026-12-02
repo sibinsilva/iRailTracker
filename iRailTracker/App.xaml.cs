@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging;
 using iRailTracker.Service;
 using iRailTracker.View;
 using Microsoft.Extensions.Configuration;
@@ -42,11 +42,17 @@ namespace iRailTracker
         protected override Window CreateWindow(IActivationState? activationState)
         {
             var startPage = new StartPage();
-            _ = InitializeAsync(startPage);
-            return new Window(startPage);
+            var window = new Window(startPage);
+
+            // Hand the window over directly: with a cached station list start-up can finish before CreateWindow
+            // returns, so looking it up through Application.Windows would find nothing yet.
+            InitializeAsync(startPage, window).ContinueWith(
+                task => System.Diagnostics.Debug.WriteLine($"App start-up failed: {task.Exception}"),
+                TaskContinuationOptions.OnlyOnFaulted);
+            return window;
         }
 
-        private async Task InitializeAsync(StartPage startPage)
+        private async Task InitializeAsync(StartPage startPage, Window window)
         {
             // Keep trying until we have stations (from the network or the offline cache); the user decides when to retry.
             while (true)
@@ -62,10 +68,7 @@ namespace iRailTracker
                 await startPage.WaitForRetryAsync(error ?? "Something went wrong while starting the app.");
             }
 
-            if (Windows.Count > 0)
-            {
-                Windows[0].Page = new NavigationPage(new AppHome());
-            }
+            window.Page = new NavigationPage(new AppHome());
 
             try
             {

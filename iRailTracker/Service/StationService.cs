@@ -1,4 +1,4 @@
-﻿using iRailTracker.Model;
+using iRailTracker.Model;
 using RestSharp;
 using System.Diagnostics.CodeAnalysis;
 using System.Xml;
@@ -47,15 +47,12 @@ namespace iRailTracker.Service
         /// </summary>
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(TrainMovementsResponse))]
         [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(TrainMovement))]
-        public async Task<List<TrainMovement>> GetTrainMovementsAsync(Settings settings, string trainCode, Action<string>? errorCallback)
+        public async Task<List<TrainMovement>> GetTrainMovementsAsync(
+            Settings settings, string trainCode, Action<string>? errorCallback, string? trainDate = null)
         {
-            var date = DateTime.Now.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-            var url = $"{settings.GetTrainMovementsUrl}?TrainId={Uri.EscapeDataString(trainCode)}&TrainDate={Uri.EscapeDataString(date)}";
-
             try
             {
-                var result = await FetchAsync<TrainMovementsResponse>(url, MovementSerializer, errorCallback);
-                return result?.Movements ?? [];
+                return await GetTrainMovementsOrThrowAsync(settings, trainCode, errorCallback, trainDate);
             }
             catch (ServiceException)
             {
@@ -63,6 +60,25 @@ namespace iRailTracker.Service
             }
         }
 
+        /// <summary>
+        /// Like <see cref="GetTrainMovementsAsync"/> but lets network/parse failures surface, so callers can tell
+        /// "the server couldn't be reached" apart from "this train has no movements" (finished or unknown).
+        /// </summary>
+        /// <param name="trainDate">
+        /// The service date ("dd MMM yyyy") the train belongs to. Trains running past midnight belong to the
+        /// previous day, so prefer the date Irish Rail reported over "today".
+        /// </param>
+        public async Task<List<TrainMovement>> GetTrainMovementsOrThrowAsync(
+            Settings settings, string trainCode, Action<string>? errorCallback, string? trainDate = null)
+        {
+            var date = string.IsNullOrWhiteSpace(trainDate)
+                ? DateTime.Now.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)
+                : trainDate.Trim();
+            var url = $"{settings.GetTrainMovementsUrl}?TrainId={Uri.EscapeDataString(trainCode)}&TrainDate={Uri.EscapeDataString(date)}";
+
+            var result = await FetchAsync<TrainMovementsResponse>(url, MovementSerializer, errorCallback);
+            return result?.Movements ?? [];
+        }
         /// <summary>
         /// Downloads <paramref name="url"/> and deserializes the XML body. Failures are reported to
         /// <paramref name="errorCallback"/> once and surfaced as a <see cref="ServiceException"/>.

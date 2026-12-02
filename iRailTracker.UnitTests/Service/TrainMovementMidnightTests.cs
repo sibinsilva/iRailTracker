@@ -81,4 +81,23 @@ public class TrainMovementMidnightTests
     {
         Assert.False(TrainMovementAnalysis.HasArrivedAndDeparted("", DateTime.Now, TimeSpan.FromMinutes(5)));
     }
+
+    [Fact]
+    public void DetermineCurrentStop_IgnoresNamedTimingPoints()
+    {
+        var movements = new List<TrainMovement>
+        {
+            Stop(1, "Dublin Heuston", "13:00:00", "O"),
+            Stop(2, "HK101", "13:05:00", "T"),
+            Stop(3, "Hazelhatch", "13:15:00"),
+            Stop(4, "HK157", "13:20:00", "T"),
+            Stop(5, "Sallins", "13:30:00"),
+            Stop(6, "Newbridge", "13:45:00", "D"),
+        };
+
+        var now = new DateTime(2026, 12, 2, 13, 22, 0);
+
+        Assert.Equal("Hazelhatch", TrainMovementAnalysis.DetermineCurrentLocation(movements, now));
+        Assert.Equal("Sallins", TrainMovementAnalysis.DetermineNextStop(movements, now)?.LocationFullName);
+    }
 }

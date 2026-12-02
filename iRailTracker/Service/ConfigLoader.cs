@@ -1,4 +1,4 @@
-﻿using iRailTracker.Model;
+using iRailTracker.Model;
 using Microsoft.Extensions.Configuration;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
@@ -36,6 +36,15 @@ namespace iRailTracker.Service
                 }
 
                 _settingsService.Data = settings;
+
+                // Fast path: a recent cached list lets the app open straight away; refresh it quietly for next time.
+                var fresh = LoadFreshStationCache();
+                if (fresh.Count > 0)
+                {
+                    _stationListService.Data = fresh;
+                    _ = RefreshStationCacheAsync(settings);
+                    return true;
+                }
 
                 try
                 {
@@ -78,6 +87,27 @@ namespace iRailTracker.Service
                 return false;
             }
         }
+
+        private static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(7);
+
+        private static async Task RefreshStationCacheAsync(Settings settings)
+        {
+            try
+            {
+                var latest = await new StationService().GetAllStationsAsync(settings, null);
+                if (latest.Count > 0)
+                    SaveStationCache(latest);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Background station refresh failed: {ex.Message}");
+            }
+        }
+
+        private static List<Station> LoadFreshStationCache() =>
+            File.Exists(CachePath) && DateTime.UtcNow - File.GetLastWriteTimeUtc(CachePath) < CacheMaxAge
+                ? LoadStationCache()
+                : [];
 
         private static string CachePath => Path.Combine(FileSystem.AppDataDirectory, StationCacheFileName);
 

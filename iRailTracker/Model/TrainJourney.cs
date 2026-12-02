@@ -12,6 +12,9 @@ namespace iRailTracker.Model
     public partial class TrainJourney : ObservableObject
     {
         public string TrainCode { get; set; } = string.Empty;
+
+        /// <summary>Service date reported by Irish Rail ("dd MMM yyyy"); differs from today for trains running past midnight.</summary>
+        public string TrainDate { get; set; } = string.Empty;
         public string Origin { get; set; } = string.Empty;
         public string Destination { get; set; } = string.Empty;
         public string CurrentStatus { get; set; } = string.Empty;

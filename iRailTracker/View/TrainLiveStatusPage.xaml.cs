@@ -50,7 +50,7 @@ public partial class TrainLiveStatusPage : ContentPage
         map.Layers.Add(OpenStreetMap.CreateTileLayer($"iRailTracker/{AppInfo.VersionString} (+https://github.com/sibinsilva/iRailTracker)"));
 
         var allPoints = new List<MPoint>();
-        var movements = await FetchMovementsAsync(journey.TrainCode);
+        var movements = await FetchMovementsAsync(journey.TrainCode, journey.TrainDate);
 
         if (movements.Count > 0)
         {
@@ -107,7 +107,8 @@ public partial class TrainLiveStatusPage : ContentPage
         var extent = new MRect(
             allPoints.Min(p => p.X), allPoints.Min(p => p.Y),
             allPoints.Max(p => p.X), allPoints.Max(p => p.Y));
-        map.Navigator.ZoomToBox(extent, MBoxFit.Fit);
+        // Pad the box so end pins aren't jammed against the edge (and a single point doesn't zoom to nothing).
+        map.Navigator.ZoomToBox(extent.Grow(Math.Max(extent.Width, extent.Height) * 0.12 + 1500), MBoxFit.Fit);
 
         StartBlinking();
     }
@@ -158,7 +159,7 @@ public partial class TrainLiveStatusPage : ContentPage
     private void ShowProgress(List<TrainMovement> movements)
     {
         var stops = movements
-            .Where(m => !string.IsNullOrWhiteSpace(m.LocationFullName))
+            .Where(m => !string.IsNullOrWhiteSpace(m.LocationFullName) && m.LocationType != "T")
             .OrderBy(m => m.LocationOrder)
             .ToList();
 
@@ -192,7 +193,7 @@ public partial class TrainLiveStatusPage : ContentPage
         };
     }
 
-    private async Task<List<TrainMovement>> FetchMovementsAsync(string trainCode)
+    private async Task<List<TrainMovement>> FetchMovementsAsync(string trainCode, string trainDate)
     {
         try
         {
@@ -202,7 +203,7 @@ public partial class TrainLiveStatusPage : ContentPage
 
             var stationService = MauiProgram.Current?.GetService<StationService>() ?? new StationService();
             return await stationService.GetTrainMovementsAsync(
-                settingsService.Data, trainCode, _ => { });
+                settingsService.Data, trainCode, _ => { }, trainDate);
         }
         catch
         {
@@ -295,13 +296,25 @@ public partial class TrainLiveStatusPage : ContentPage
         return lastLocation.Contains(movementStationName, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Irish Rail lists some stations (e.g. the Northern Ireland ones on the Belfast line) with 0,0 coordinates.
+    /// Plotting those drags the map out into the Atlantic, so only stations with a plausible Irish position are used.
+    /// </summary>
+    private static bool HasUsableCoordinates(Station s) =>
+        s.StationLatitude is > 51 and < 56 && s.StationLongitude is > -11 and < -5;
+
     private Station? FindStation(string name)
     {
         var normalized = name.Trim();
+        var plottable = _stations.Where(HasUsableCoordinates).ToList();
 
-        return _stations.FirstOrDefault(s =>
-            s.StationCode.Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
-            (!string.IsNullOrWhiteSpace(s.StationAlias) && s.StationAlias.Equals(normalized, StringComparison.OrdinalIgnoreCase)) ||
-            normalized.Contains(s.StationCode, StringComparison.OrdinalIgnoreCase));
+        return plottable.FirstOrDefault(s => s.StationCode.Equals(normalized, StringComparison.OrdinalIgnoreCase))
+            ?? plottable.FirstOrDefault(s => s.StationDesc.Equals(normalized, StringComparison.OrdinalIgnoreCase))
+            // Status text such as "Departed Tara Street": take the longest station name it contains.
+            ?? plottable
+                .Where(s => !string.IsNullOrWhiteSpace(s.StationDesc) && normalized.Contains(s.StationDesc, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(s => s.StationDesc.Length)
+                .FirstOrDefault()
+            ?? plottable.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.StationAlias) && s.StationAlias.Equals(normalized, StringComparison.OrdinalIgnoreCase));
     }
 }

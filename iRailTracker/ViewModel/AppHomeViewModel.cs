@@ -299,6 +299,7 @@ namespace iRailTracker.ViewModel
             {
                 ButtonText = AppStrings.FindServices;
                 EnableListView = false;
+                IsDataStale = false;
                 _selectedStation = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasSelectedStation));
@@ -523,6 +524,7 @@ namespace iRailTracker.ViewModel
             return new TrainJourney
             {
                 TrainCode = journey.Traincode,
+                TrainDate = journey.Traindate,
                 Origin = journey.Origin,
                 Destination = journey.Destination,
                 CurrentStatus = DescribeStatus(journey),

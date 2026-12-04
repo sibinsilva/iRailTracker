@@ -89,7 +89,13 @@ namespace iRailTracker.View
             var downloadPage = new UpdateDownloadPage(release);
             await page.Navigation.PushModalAsync(downloadPage);
             var apkPath = await downloadPage.Result;
-            await page.Navigation.PopModalAsync();
+
+            // The download finishes even if the user has left the app; carry on when they're back
+            await AppUpdater.WaitForForegroundAsync();
+
+            // A notification tap may have closed the download page already
+            if (page.Navigation.ModalStack.LastOrDefault() == downloadPage)
+                await page.Navigation.PopModalAsync();
 
             if (apkPath is null)
                 return;
@@ -138,6 +144,7 @@ namespace iRailTracker.View
     {
         private readonly TaskCompletionSource<string?> _result = new();
         private readonly CancellationTokenSource _cts = new();
+        private bool _failed;
 
         /// <summary>The downloaded APK's path, or null if cancelled or failed.</summary>
         public Task<string?> Result => _result.Task;
@@ -158,12 +165,20 @@ namespace iRailTracker.View
 
             SemanticProperties.SetDescription(bar, "Download progress");
 
+            var hint = new Label
+            {
+                Text = "You can leave the app; the download carries on.",
+                FontSize = 13,
+                Opacity = 0.7,
+                HorizontalTextAlignment = TextAlignment.Center
+            };
+
             Content = new VerticalStackLayout
             {
                 Padding = new Thickness(32),
                 Spacing = 16,
                 VerticalOptions = LayoutOptions.Center,
-                Children = { status, bar, percent, cancel }
+                Children = { status, bar, percent, hint, cancel }
             };
 
             var progress = new Progress<double>(p =>
@@ -188,17 +203,21 @@ namespace iRailTracker.View
             catch (Exception ex)
             {
                 CrashLog.Write("Update download failed", ex);
+                _failed = true;
                 status.Text = "The download failed. Check your connection and try again.";
                 cancel.Text = "Close";
                 cancel.Clicked += (_, _) => _result.TrySetResult(null);
             }
         }
 
-        // Back button behaves like Cancel
+        // Back leaves the app but keeps downloading; only Cancel stops it. Once the download has
+        // failed there is nothing to keep, so Back closes the page.
         protected override bool OnBackButtonPressed()
         {
-            _cts.Cancel();
-            _result.TrySetResult(null);
+            if (_failed)
+                _result.TrySetResult(null);
+            else
+                Platform.CurrentActivity?.MoveTaskToBack(true);
             return true;
         }
     }

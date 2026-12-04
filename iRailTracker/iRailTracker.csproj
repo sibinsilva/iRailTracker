@@ -6,7 +6,7 @@
   <PropertyGroup>
     <!-- Release version, used when no vX.Y.Z tag exists (bump when releasing) -->
     <VersionMajor>2</VersionMajor>
-    <VersionMinor>64</VersionMinor>
+    <VersionMinor>65</VersionMinor>
     <VersionPatch>0</VersionPatch>
 
     <!-- Store-safe build number (must always increase): computed in ComputeDisplayVersion

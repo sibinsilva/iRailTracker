@@ -4,6 +4,13 @@ public partial class ChangelogPage : ContentPage
 {
     private static readonly List<ChangelogEntry> Entries =
     [
+        new("2.65", [
+            "⬇️ Updates keep downloading when you leave the app, with progress in your notifications",
+            "🗺️ Fix: some Belfast line stops zoomed the live map out too far",
+            "🚉 Fix: track timing points no longer show as the current or next stop",
+            "🔔 Tracking stops by itself when a train has finished or never ran",
+            "🕐 Clearer wording: \"next 90 minutes\" and \"Not yet departed\"",
+        ]),
         new("2.64", [
             "🫧 New Liquid Glass look: frosted, see-through cards over a soft colour wash",
             "🎨 Choose your theme (Liquid Glass or Classic) and light, dark or system mode in Settings",

@@ -13,54 +13,154 @@ namespace iRailTracker
     public static class AppUpdater
     {
         private const string ApkMimeType = "application/vnd.android.package-archive";
+        private const string DownloadIdKey = "update_download_id";
+        private const string DownloadTagKey = "update_download_tag";
 
-        private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
+        private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
         private static string UpdatesDirectory => Path.Combine(FileSystem.Current.CacheDirectory, "updates");
 
-        /// <summary>Downloads the APK into the cache (covered by MAUI's FileProvider) and returns its path.</summary>
+        private static DownloadManager Downloads =>
+            (DownloadManager)Android.App.Application.Context.GetSystemService(Context.DownloadService)!;
+
+        /// <summary>
+        /// Downloads the APK with Android's DownloadManager, which keeps going (with its own progress
+        /// notification) while the app is in the background or closed, then copies it into the cache
+        /// (covered by MAUI's FileProvider) and returns its path. Calling this again for the same
+        /// release picks up the download already in progress. Cancelling stops the download.
+        /// </summary>
         public static async Task<string> DownloadAsync(ReleaseInfo release, IProgress<double> progress, CancellationToken ct)
         {
-            Directory.CreateDirectory(UpdatesDirectory);
+            var fileName = $"iRailTracker-{release.Tag}.apk";
+            var path = Path.Combine(UpdatesDirectory, fileName);
+            if (IsComplete(path, release))
+                return path;
 
-            // Only the newest download is ever needed
-            foreach (var old in Directory.EnumerateFiles(UpdatesDirectory))
-                TryDelete(old);
-
-            var path = Path.Combine(UpdatesDirectory, $"iRailTracker-{release.Tag}.apk");
-            var partial = path + ".part";
+            var id = Preferences.Get(DownloadTagKey, string.Empty) == release.Tag ? Preferences.Get(DownloadIdKey, -1L) : -1L;
+            if (id < 0 || Query(id) is not { Status: not DownloadStatus.Failed })
+                id = Enqueue(release, fileName);
 
             try
             {
-                using var response = await Http.GetAsync(release.ApkUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-                response.EnsureSuccessStatusCode();
-
-                var total = response.Content.Headers.ContentLength ?? release.ApkSize;
-                await using (var source = await response.Content.ReadAsStreamAsync(ct))
-                await using (var target = File.Create(partial))
+                while (true)
                 {
-                    var buffer = new byte[81920];
-                    long received = 0;
-                    int read;
-                    while ((read = await source.ReadAsync(buffer, ct)) > 0)
-                    {
-                        await target.WriteAsync(buffer.AsMemory(0, read), ct);
-                        received += read;
-                        if (total > 0)
-                            progress.Report((double)received / total);
-                    }
+                    ct.ThrowIfCancellationRequested();
+
+                    var state = Query(id) ?? throw new IOException("The download was cancelled.");
+                    if (state.Status == DownloadStatus.Failed)
+                        throw new IOException($"The download failed (reason {state.Reason}).");
+
+                    var total = state.Total > 0 ? state.Total : release.ApkSize;
+                    if (total > 0)
+                        progress.Report(Math.Min(1.0, (double)state.Received / total));
+
+                    if (state.Status == DownloadStatus.Successful)
+                        break;
+
+                    await Task.Delay(PollInterval, ct);
                 }
 
-                if (release.ApkSize > 0 && new FileInfo(partial).Length != release.ApkSize)
+                await CopyToCacheAsync(id, path, ct);
+                if (!IsComplete(path, release))
+                {
+                    TryDelete(path);
                     throw new IOException("The download was incomplete. Please try again.");
-
-                File.Move(partial, path, overwrite: true);
-                return path;
+                }
             }
             catch
             {
-                TryDelete(partial);
+                Forget(id);
                 throw;
+            }
+
+            Forget(id);
+            return path;
+        }
+
+        private static long Enqueue(ReleaseInfo release, string fileName)
+        {
+            if (Preferences.Get(DownloadIdKey, -1L) is var previous and >= 0)
+                Forget(previous);
+
+            var context = Android.App.Application.Context;
+
+            // Only the newest download is ever needed
+            if (Directory.Exists(UpdatesDirectory))
+                foreach (var old in Directory.EnumerateFiles(UpdatesDirectory))
+                    TryDelete(old);
+            if (context.GetExternalFilesDir("updates")?.AbsolutePath is { } external && Directory.Exists(external))
+                foreach (var old in Directory.EnumerateFiles(external))
+                    TryDelete(old);
+
+            var request = new DownloadManager.Request(Android.Net.Uri.Parse(release.ApkUrl)!);
+            request.SetTitle($"iRailTracker {release.Version}");
+            request.SetMimeType(ApkMimeType);
+            request.SetNotificationVisibility(DownloadVisibility.VisibleNotifyCompleted);
+            request.SetDestinationInExternalFilesDir(context, "updates", fileName);
+
+            var id = Downloads.Enqueue(request);
+            Preferences.Set(DownloadIdKey, id);
+            Preferences.Set(DownloadTagKey, release.Tag);
+            return id;
+        }
+
+        private sealed record DownloadState(DownloadStatus Status, int Reason, long Received, long Total);
+
+        /// <summary>Null when DownloadManager no longer knows the download.</summary>
+        private static DownloadState? Query(long id)
+        {
+            var query = new DownloadManager.Query();
+            query.SetFilterById(id);
+
+            using var cursor = Downloads.InvokeQuery(query);
+            if (cursor is null || !cursor.MoveToFirst())
+                return null;
+
+            long Column(string name) => cursor.GetLong(cursor.GetColumnIndexOrThrow(name));
+
+            return new DownloadState(
+                (DownloadStatus)Column(DownloadManager.ColumnStatus),
+                (int)Column(DownloadManager.ColumnReason),
+                Column(DownloadManager.ColumnBytesDownloadedSoFar),
+                Column(DownloadManager.ColumnTotalSizeBytes));
+        }
+
+        private static async Task CopyToCacheAsync(long id, string path, CancellationToken ct)
+        {
+            Directory.CreateDirectory(UpdatesDirectory);
+
+            using var descriptor = Downloads.OpenDownloadedFile(id)
+                ?? throw new IOException("The downloaded file is missing.");
+            using var input = new Java.IO.FileInputStream(descriptor.FileDescriptor);
+            await using var target = File.Create(path);
+
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await input.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                await target.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+
+        private static bool IsComplete(string path, ReleaseInfo release) =>
+            release.ApkSize > 0 && File.Exists(path) && new FileInfo(path).Length == release.ApkSize;
+
+        /// <summary>Removes the download, its notification and DownloadManager's copy of the file.</summary>
+        private static void Forget(long id)
+        {
+            Downloads.Remove(id);
+            Preferences.Remove(DownloadIdKey);
+            Preferences.Remove(DownloadTagKey);
+        }
+
+        /// <summary>Waits until the app is on screen: Android won't let a background app open the installer.</summary>
+        public static async Task WaitForForegroundAsync()
+        {
+            while (Platform.CurrentActivity is not AndroidX.Activity.ComponentActivity activity ||
+                   !activity.Lifecycle.CurrentState.IsAtLeast(AndroidX.Lifecycle.Lifecycle.State.Resumed!))
+            {
+                await Task.Delay(PollInterval);
             }
         }
 
